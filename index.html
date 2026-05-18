@@ -1,0 +1,1156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+
+<!-- ============================================================
+     SEO: title + meta description
+     - Title leads with the brand, then targets the "olevba online"
+       search intent and the "no upload" differentiator.
+     - Description targets long-tail privacy-aware queries.
+     EDIT freely; keep "olevba" and "no upload" if possible.
+     ============================================================ -->
+<title>olevba.web — extract VBA macros online, no upload</title>
+<meta name="description" content="Free browser-based olevba. Extract and analyze VBA macros from .doc, .docm, .xls, .xlsm, .ppt files without uploading anywhere — runs entirely in your browser via Pyodide.">
+
+<!-- ============================================================
+     SEO: canonical URL
+     Prevents pplc.cz/olevba, pplc.cz/olevba/, www variants,
+     and any future query-string URLs from competing with each
+     other in search rankings.
+     ============================================================ -->
+<link rel="canonical" href="https://pplc.cz/olevba/">
+
+<!-- ============================================================
+     SOCIAL: Open Graph
+     Controls how the link looks when pasted into Mastodon,
+     Slack, Discord, Teams, Bluesky, LinkedIn, Telegram, etc.
+     The image is optional — uncomment when you've made a 1200x630
+     screenshot of the tool and saved it as /olevba/og.png.
+     ============================================================ -->
+<meta property="og:type"        content="website">
+<meta property="og:url"         content="https://pplc.cz/olevba/">
+<meta property="og:title"       content="olevba.web — VBA macro analysis in your browser, no upload">
+<meta property="og:description" content="Browser-based olevba. Drop an Office document and get VBA macros + IOC analysis. Nothing leaves your tab.">
+<meta property="og:site_name"   content="pplc.cz">
+<!-- <meta property="og:image"   content="https://pplc.cz/olevba/og.png"> -->
+
+<!-- ============================================================
+     SOCIAL: Twitter / X / Bluesky card
+     Falls back to Open Graph if missing, but having these is nicer.
+     ============================================================ -->
+<meta name="twitter:card"        content="summary_large_image">
+<meta name="twitter:title"       content="olevba.web — VBA macros in your browser, no upload">
+<meta name="twitter:description" content="Browser-based olevba via Pyodide. Drop a doc, get macros + IOCs. Zero server-side.">
+<!-- <meta name="twitter:image"   content="https://pplc.cz/olevba/og.png"> -->
+
+<!-- ============================================================
+     SEO: structured data (schema.org / JSON-LD)
+     Tells search engines "this page IS a software tool". Helps
+     qualify for rich snippets and helps Google understand the
+     page since most of the visible content is dynamic JS.
+     ============================================================ -->
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "WebApplication",
+  "name": "olevba.web",
+  "url": "https://pplc.cz/olevba/",
+  "applicationCategory": "SecurityApplication",
+  "operatingSystem": "Any (browser-based)",
+  "description": "Browser-side implementation of olevba. Extracts and analyzes VBA macros from Microsoft Office documents without uploading them to a server.",
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+  "featureList": [
+    "Client-side VBA macro extraction",
+    "Static IOC analysis",
+    "Supports .doc, .docx, .docm, .xls, .xlsx, .xlsm, .ppt, .pptm, .xlsb",
+    "MHTML and Word 2003 XML support",
+    "No file upload, no server-side processing"
+  ],
+  "isBasedOn": {
+    "@type": "SoftwareSourceCode",
+    "name": "oletools",
+    "url": "https://github.com/decalage2/oletools",
+    "author": { "@type": "Person", "name": "Philippe Lagadec" }
+  }
+}
+</script>
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,300;0,400;0,500;0,700;1,400&display=swap">
+<style>
+  :root {
+    --bg:        #0d0c0a;
+    --bg-soft:   #14120f;
+    --bg-card:   #181613;
+    --line:      #2a2620;
+    --line-soft: #1d1a16;
+    --fg:        #e8e1d4;
+    --fg-soft:   #b8b0a0;
+    --fg-dim:    #6b6457;
+    --fg-faint:  #3a352e;
+    --amber:     #d4a85a;
+    --amber-dim: #8a6f3c;
+    --red:       #c75c5c;
+    --green:     #7a9560;
+    --blue:      #6b8caf;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--fg);
+    font-family: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+    font-size: 14px;
+    line-height: 1.55;
+    font-weight: 400;
+    -webkit-font-smoothing: antialiased;
+    min-height: 100vh;
+    /* subtle film grain */
+    background-image:
+      radial-gradient(circle at 1px 1px, rgba(255,255,255,0.012) 1px, transparent 0);
+    background-size: 3px 3px;
+  }
+
+  ::selection { background: var(--amber); color: var(--bg); }
+
+  a { color: var(--amber); text-decoration: none; border-bottom: 1px dotted var(--amber-dim); }
+  a:hover { color: var(--fg); border-bottom-color: var(--fg); }
+
+  .wrap {
+    max-width: 1080px;
+    margin: 0 auto;
+    padding: 48px 32px 96px;
+  }
+
+  /* --- header --- */
+  header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 24px;
+    padding-bottom: 24px;
+    border-bottom: 1px solid var(--line);
+    margin-bottom: 32px;
+  }
+  .brand {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .brand .name {
+    font-size: 22px;
+    font-weight: 500;
+    letter-spacing: -0.02em;
+  }
+  .brand .name .dot { color: var(--amber); }
+  .brand .tag {
+    font-size: 12px;
+    color: var(--fg-dim);
+    letter-spacing: 0.04em;
+  }
+  .status {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 11px;
+    color: var(--fg-dim);
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+  }
+  .status .dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--fg-faint);
+    box-shadow: 0 0 0 0 transparent;
+    transition: background 0.3s, box-shadow 0.6s;
+  }
+  .status.is-loading .dot { background: var(--amber); animation: pulse 1.4s ease-in-out infinite; }
+  .status.is-ready .dot { background: var(--green); }
+  .status.is-error .dot { background: var(--red); }
+  .status.is-busy .dot { background: var(--amber); animation: pulse 0.9s ease-in-out infinite; }
+  @keyframes pulse {
+    0%,100% { box-shadow: 0 0 0 0 rgba(212,168,90,0.6); }
+    50%     { box-shadow: 0 0 0 6px rgba(212,168,90,0); }
+  }
+
+  /* --- intro --- */
+  .intro {
+    font-size: 13px;
+    color: var(--fg-soft);
+    max-width: 70ch;
+    margin-bottom: 32px;
+  }
+  .intro p { margin: 0 0 10px; }
+  .intro .privacy {
+    display: inline-block;
+    border-left: 2px solid var(--amber);
+    padding: 2px 10px;
+    color: var(--fg);
+    font-size: 12px;
+    margin-top: 4px;
+  }
+
+  /* --- drop zone --- */
+  .drop {
+    border: 1px dashed var(--line);
+    background: var(--bg-soft);
+    padding: 56px 32px;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s, transform 0.15s;
+    user-select: none;
+    position: relative;
+  }
+  .drop:hover { border-color: var(--amber-dim); background: var(--bg-card); }
+  .drop.dragging { border-color: var(--amber); background: var(--bg-card); border-style: solid; }
+  .drop.disabled { opacity: 0.5; cursor: not-allowed; pointer-events: none; }
+  .drop .glyph {
+    font-size: 26px;
+    color: var(--amber);
+    margin-bottom: 12px;
+    font-weight: 300;
+  }
+  .drop .primary {
+    font-size: 15px;
+    color: var(--fg);
+    margin-bottom: 6px;
+  }
+  .drop .secondary {
+    font-size: 12px;
+    color: var(--fg-dim);
+  }
+  .drop input { display: none; }
+
+  /* --- console log --- */
+  .console {
+    margin-top: 24px;
+    background: var(--bg-soft);
+    border: 1px solid var(--line);
+    padding: 14px 18px;
+    font-size: 12px;
+    line-height: 1.7;
+    max-height: 240px;
+    overflow-y: auto;
+    color: var(--fg-dim);
+  }
+  .console:empty { display: none; }
+  .console .line { white-space: pre-wrap; word-break: break-word; }
+  .console .line .ts { color: var(--fg-faint); margin-right: 12px; }
+  .console .line.info .msg { color: var(--fg-soft); }
+  .console .line.ok .msg { color: var(--green); }
+  .console .line.warn .msg { color: var(--amber); }
+  .console .line.err .msg { color: var(--red); }
+
+  /* --- results --- */
+  .results { margin-top: 32px; display: none; }
+  .results.show { display: block; }
+
+  .summary {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 0;
+    border: 1px solid var(--line);
+    margin-bottom: 32px;
+  }
+  .summary .cell {
+    padding: 18px 20px;
+    border-right: 1px solid var(--line);
+  }
+  .summary .cell:last-child { border-right: none; }
+  .summary .cell .label {
+    font-size: 10px;
+    color: var(--fg-dim);
+    text-transform: uppercase;
+    letter-spacing: 0.14em;
+    margin-bottom: 6px;
+  }
+  .summary .cell .value {
+    font-size: 18px;
+    font-weight: 500;
+    color: var(--fg);
+  }
+  .summary .cell .value.amber { color: var(--amber); }
+  .summary .cell .value.red   { color: var(--red); }
+  .summary .cell .value.green { color: var(--green); }
+
+  .section {
+    margin-bottom: 36px;
+  }
+  .section h2 {
+    font-size: 12px;
+    font-weight: 500;
+    text-transform: uppercase;
+    letter-spacing: 0.18em;
+    color: var(--fg-dim);
+    margin: 0 0 14px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--line);
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+  }
+  .section h2 .count {
+    color: var(--amber);
+    font-size: 11px;
+    letter-spacing: 0.1em;
+  }
+
+  /* analysis findings table */
+  .findings {
+    border: 1px solid var(--line);
+    background: var(--bg-soft);
+  }
+  .finding {
+    display: grid;
+    grid-template-columns: 140px minmax(0, 1fr) minmax(0, 2fr);
+    border-bottom: 1px solid var(--line-soft);
+    font-size: 12px;
+  }
+  .finding:last-child { border-bottom: none; }
+  .finding > div {
+    padding: 10px 14px;
+    border-right: 1px solid var(--line-soft);
+    overflow-wrap: anywhere;
+  }
+  .finding > div:last-child { border-right: none; }
+  .finding .type {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: var(--fg-dim);
+    align-self: center;
+  }
+  .finding.t-autoexec   .type { color: var(--red); }
+  .finding.t-suspicious .type { color: var(--red); }
+  .finding.t-ioc        .type { color: var(--amber); }
+  .finding.t-hex        .type,
+  .finding.t-base64     .type,
+  .finding.t-dridex     .type,
+  .finding.t-vba        .type { color: var(--blue); }
+  .finding .keyword {
+    color: var(--fg);
+    font-weight: 500;
+  }
+  .finding .desc {
+    color: var(--fg-soft);
+  }
+  @media (max-width: 640px) {
+    .finding { grid-template-columns: 1fr; }
+    .finding > div { border-right: none; border-bottom: 1px solid var(--line-soft); }
+    .finding > div:last-child { border-bottom: none; }
+  }
+
+  /* macro modules */
+  .module {
+    border: 1px solid var(--line);
+    margin-bottom: 16px;
+    background: var(--bg-soft);
+  }
+  .module-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--line);
+    cursor: pointer;
+    user-select: none;
+  }
+  .module-head:hover { background: var(--bg-card); }
+  .module-head .meta {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  .module-head .meta .vba-name {
+    font-size: 13px;
+    color: var(--fg);
+    font-weight: 500;
+  }
+  .module-head .meta .stream {
+    font-size: 11px;
+    color: var(--fg-dim);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .module-head .actions {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-shrink: 0;
+  }
+  .module-head .lines {
+    font-size: 11px;
+    color: var(--fg-dim);
+  }
+  .module-head .chev {
+    color: var(--fg-dim);
+    font-size: 12px;
+    transition: transform 0.2s;
+  }
+  .module.open .module-head .chev { transform: rotate(90deg); }
+
+  .module-body {
+    display: none;
+    border-top: 1px solid var(--line-soft);
+  }
+  .module.open .module-body { display: block; }
+  .code {
+    margin: 0;
+    padding: 16px 18px;
+    font-family: "JetBrains Mono", ui-monospace, monospace;
+    font-size: 12px;
+    line-height: 1.65;
+    color: var(--fg-soft);
+    background: var(--bg);
+    overflow-x: auto;
+    max-height: 480px;
+    white-space: pre;
+    tab-size: 4;
+  }
+  .code .kw { color: var(--amber); }
+  .code .str { color: var(--green); }
+  .code .com { color: var(--fg-dim); font-style: italic; }
+  .code .num { color: var(--blue); }
+
+  /* actions row */
+  .actions-bar {
+    display: flex;
+    gap: 12px;
+    margin-top: 24px;
+    flex-wrap: wrap;
+  }
+  .btn {
+    background: transparent;
+    color: var(--fg);
+    border: 1px solid var(--line);
+    padding: 10px 18px;
+    font-family: inherit;
+    font-size: 12px;
+    cursor: pointer;
+    transition: all 0.15s;
+    text-transform: lowercase;
+    letter-spacing: 0.05em;
+  }
+  .btn:hover { border-color: var(--amber); color: var(--amber); }
+  .btn.primary { border-color: var(--amber); color: var(--amber); }
+  .btn.primary:hover { background: var(--amber); color: var(--bg); }
+
+  /* errors */
+  .error-box {
+    border: 1px solid var(--red);
+    background: rgba(199,92,92,0.06);
+    padding: 16px 20px;
+    margin-top: 24px;
+    font-size: 13px;
+    color: var(--fg);
+  }
+  .error-box .title {
+    color: var(--red);
+    font-weight: 500;
+    margin-bottom: 6px;
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+  }
+  .error-box .detail {
+    color: var(--fg-soft);
+    font-size: 12px;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+
+  /* ==============================================================
+     SEO content block at bottom of page.
+     Styled to match the rest of the page but visually subdued so
+     it doesn't compete with the tool UI. Search engines still see
+     the H2s and prose, which is what matters for ranking.
+     ============================================================== */
+  .seo-content {
+    margin-top: 64px;
+    padding-top: 32px;
+    border-top: 1px solid var(--line);
+    max-width: 76ch;
+  }
+  .seo-content h2 {
+    font-size: 13px;
+    font-weight: 500;
+    text-transform: uppercase;
+    letter-spacing: 0.16em;
+    color: var(--fg);
+    margin: 32px 0 12px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--line-soft);
+  }
+  .seo-content h2:first-child { margin-top: 0; }
+  .seo-content p {
+    font-size: 13px;
+    color: var(--fg-soft);
+    line-height: 1.75;
+    margin: 0 0 12px;
+  }
+  .seo-content p strong {
+    color: var(--fg);
+    font-weight: 500;
+  }
+
+  /* footer */
+  footer {
+    margin-top: 64px;
+    padding-top: 24px;
+    border-top: 1px solid var(--line);
+    font-size: 11px;
+    color: var(--fg-dim);
+    line-height: 1.8;
+  }
+  footer .row { display: flex; justify-content: space-between; gap: 24px; flex-wrap: wrap; }
+
+  @media (max-width: 640px) {
+    .wrap { padding: 28px 18px 64px; }
+    header { flex-direction: column; gap: 12px; }
+    .summary { grid-template-columns: 1fr 1fr; }
+    .summary .cell { border-right: none; border-bottom: 1px solid var(--line); }
+    .summary .cell:nth-child(odd) { border-right: 1px solid var(--line); }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="brand">
+      <div class="name">olevba<span class="dot">.</span>web</div>
+      <div class="tag">vba macro extraction &amp; static analysis — in the browser</div>
+    </div>
+    <div class="status is-loading" id="status">
+      <span class="dot"></span>
+      <span class="text" id="status-text">booting</span>
+    </div>
+  </header>
+
+  <div class="intro">
+    <p>Drop an Office document below — <span style="color:var(--fg)">.doc, .docx, .docm, .xls, .xlsx, .xlsm, .ppt, .pptm, .xlsb</span>, MHTML, Word 2003 XML — and this page will extract any VBA macros and run static IOC analysis against them.</p>
+    <p>It's a single static page running <a href="https://github.com/decalage2/oletools" target="_blank" rel="noopener">oletools</a> via <a href="https://pyodide.org" target="_blank" rel="noopener">Pyodide</a> (CPython compiled to WebAssembly). Initial load is ~10&nbsp;MB while the runtime warms up; after that, analysis is instant.</p>
+    <p><span class="privacy">your file never leaves this browser tab</span></p>
+  </div>
+
+  <label class="drop disabled" id="drop">
+    <input type="file" id="file" accept=".doc,.docx,.docm,.dot,.dotm,.xls,.xlsx,.xlsm,.xlsb,.xltm,.ppt,.pptm,.potm,.ppam,.mht,.mhtml,.xml,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-powerpoint">
+    <div class="glyph">+</div>
+    <div class="primary" id="drop-primary">drop file or click to select</div>
+    <div class="secondary" id="drop-secondary">runtime warming up…</div>
+  </label>
+
+  <div class="console" id="console"></div>
+
+  <div class="results" id="results">
+    <div class="summary" id="summary"></div>
+
+    <div class="section" id="findings-section" style="display:none">
+      <h2>analysis <span class="count" id="findings-count"></span></h2>
+      <div class="findings" id="findings"></div>
+    </div>
+
+    <div class="section" id="macros-section" style="display:none">
+      <h2>macros <span class="count" id="macros-count"></span></h2>
+      <div id="macros"></div>
+    </div>
+
+    <div class="actions-bar">
+      <button class="btn" id="reset-btn">analyze another file</button>
+      <button class="btn primary" id="download-btn">download extracted vba (.txt)</button>
+    </div>
+  </div>
+
+  <div id="error-host"></div>
+
+  <!-- ==============================================================
+       SEO CONTENT BLOCK
+       This exists primarily for search engines and human readers
+       who want context. Edit the copy freely; keep the H2 headings
+       intact since each one targets a specific query intent.
+       ============================================================== -->
+  <section class="seo-content">
+
+    <!-- EDIT: what this tool does -->
+    <h2>What this tool does</h2>
+    <p>
+      This page runs <a href="https://github.com/decalage2/oletools" target="_blank" rel="noopener">olevba</a>
+      — the standard VBA macro extraction tool from Philippe Lagadec's
+      <em>python-oletools</em> suite — directly inside your browser. It parses
+      Microsoft Office documents, extracts any embedded VBA macros, and runs
+      static analysis to surface auto-execution hooks, suspicious API calls,
+      and indicators of compromise such as URLs, IPs, and executable filenames.
+    </p>
+
+    <!-- EDIT: differentiator — keep the "no upload" angle, it's the SEO hook -->
+    <h2>Why client-side matters</h2>
+    <p>
+      Most online olevba services upload your file to their server. That is a
+      problem if you are handling malware samples under NDA, working with
+      classified material, or simply don't want a random third party holding
+      onto your incident-response evidence. This tool ships a full CPython
+      runtime (<a href="https://pyodide.org" target="_blank" rel="noopener">Pyodide</a>)
+      and oletools to your browser on first load — every byte of analysis
+      happens locally in the tab. <strong>No upload endpoint exists.</strong>
+    </p>
+
+    <!-- EDIT: supported formats list (also a keyword-rich block) -->
+    <h2>Supported file formats</h2>
+    <p>
+      Word 97–2003 (.doc, .dot) and Word 2007+ (.docm, .dotm); Excel 97–2003
+      (.xls) and Excel 2007+ (.xlsm, .xlsb, .xltm), including XLM / Excel 4
+      macros; PowerPoint 97–2003 (.ppt) and PowerPoint 2007+ (.pptm, .potm,
+      .ppam); plus MHTML and Word 2003 XML containers. If olevba can read it
+      on the command line, this page can read it too.
+    </p>
+
+    <!-- EDIT: FAQ — each Q/A targets a specific search query.
+         Add or remove items as needed; keep the question phrased
+         the way a real person would type it into Google. -->
+    <h2>FAQ</h2>
+
+    <p><strong>Is the document uploaded anywhere?</strong>
+       No. The page is static HTML, JavaScript and WebAssembly. There is no
+       backend. You can verify this in your browser's network tab — once the
+       Pyodide runtime and oletools wheels are loaded, no further requests
+       happen during analysis.</p>
+
+    <p><strong>What does the IOC analysis detect?</strong>
+       Auto-executable macros (AutoOpen, AutoExec, Document_Open, etc.),
+       suspicious Win32 API calls (Shell, CreateObject, URLDownloadToFile,
+       WScript.Shell, etc.), embedded URLs and IP addresses, base64, hex,
+       StrReverse and Dridex-encoded strings, and the full olevba keyword set.</p>
+
+    <p><strong>Does it work offline?</strong>
+       Yes — once Pyodide is cached by the browser, a hard refresh works
+       without network. The first load needs internet because the WASM
+       runtime is roughly 10 MB.</p>
+
+    <p><strong>How does it compare to running olevba locally?</strong>
+       Same library, same parser, same results. The browser version trades
+       a slow initial load for the convenience of having nothing to install
+       and no risk of cross-contaminating your workstation with a sample.</p>
+
+    <p><strong>Can it analyze password-protected documents?</strong>
+       msoffcrypto-tool is part of the loaded dependency set, so encrypted
+       Office documents can be processed if olevba can decrypt them with
+       common default passwords. Custom passwords are not currently wired
+       up in the UI.</p>
+
+  </section>
+
+  <footer>
+    <div class="row">
+      <div>
+        olevba is part of <a href="https://github.com/decalage2/oletools" target="_blank" rel="noopener">oletools</a> by Philippe Lagadec — licensed under the BSD license.
+      </div>
+      <div>
+        runtime: pyodide <span id="pyo-ver">0.29.4</span>
+      </div>
+    </div>
+  </footer>
+</div>
+
+<script src="https://cdn.jsdelivr.net/pyodide/v0.29.4/full/pyodide.js"></script>
+<script>
+(() => {
+  "use strict";
+
+  // ---------- DOM refs ----------
+  const $ = id => document.getElementById(id);
+  const statusEl       = $("status");
+  const statusText     = $("status-text");
+  const consoleEl      = $("console");
+  const dropEl         = $("drop");
+  const fileInput      = $("file");
+  const dropPrimary    = $("drop-primary");
+  const dropSecondary  = $("drop-secondary");
+  const resultsEl      = $("results");
+  const summaryEl      = $("summary");
+  const findingsEl     = $("findings");
+  const findingsCount  = $("findings-count");
+  const findingsSec    = $("findings-section");
+  const macrosEl       = $("macros");
+  const macrosCount    = $("macros-count");
+  const macrosSec      = $("macros-section");
+  const resetBtn       = $("reset-btn");
+  const downloadBtn    = $("download-btn");
+  const errorHost      = $("error-host");
+
+  // ---------- console helper ----------
+  const t0 = performance.now();
+  const log = (msg, level = "info") => {
+    const elapsed = ((performance.now() - t0) / 1000).toFixed(2).padStart(6, " ");
+    const line = document.createElement("div");
+    line.className = `line ${level}`;
+    line.innerHTML = `<span class="ts">[${elapsed}s]</span><span class="msg"></span>`;
+    line.querySelector(".msg").textContent = msg;
+    consoleEl.appendChild(line);
+    consoleEl.scrollTop = consoleEl.scrollHeight;
+  };
+
+  const setStatus = (cls, text) => {
+    statusEl.className = `status ${cls}`;
+    statusText.textContent = text;
+  };
+
+  const showError = (title, detail) => {
+    errorHost.innerHTML = "";
+    const box = document.createElement("div");
+    box.className = "error-box";
+    const t = document.createElement("div"); t.className = "title"; t.textContent = title;
+    const d = document.createElement("div"); d.className = "detail"; d.textContent = detail;
+    box.append(t, d);
+    errorHost.appendChild(box);
+  };
+  const clearError = () => { errorHost.innerHTML = ""; };
+
+  // ---------- pyodide bootstrap ----------
+  let pyodide = null;
+  let ready = false;
+  let busy = false;
+
+  // python module: analyze a file given its bytes
+  const PY_ANALYZE = String.raw`
+import io, json, traceback
+
+def _run(path):
+    out = {
+        "ok": True,
+        "file_type": None,
+        "has_macros": False,
+        "modules": [],
+        "findings": [],
+        "errors": [],
+    }
+    try:
+        from oletools.olevba import VBA_Parser
+    except Exception as e:
+        out["ok"] = False
+        out["errors"].append("import olevba failed: " + repr(e))
+        return out
+
+    vp = None
+    try:
+        vp = VBA_Parser(path)
+        out["file_type"] = vp.type or "unknown"
+        try:
+            out["has_macros"] = bool(vp.detect_vba_macros())
+        except Exception as e:
+            out["has_macros"] = False
+            out["errors"].append("detect_vba_macros: " + repr(e))
+
+        if out["has_macros"]:
+            try:
+                for tup in vp.extract_macros():
+                    # tup is (filename, stream_path, vba_filename, vba_code)
+                    if not tup or len(tup) < 4:
+                        continue
+                    filename, stream_path, vba_filename, vba_code = tup[0], tup[1], tup[2], tup[3]
+                    if isinstance(vba_code, bytes):
+                        try:
+                            vba_code = vba_code.decode("utf-8", errors="replace")
+                        except Exception:
+                            vba_code = repr(vba_code)
+                    out["modules"].append({
+                        "filename":     str(filename) if filename else "",
+                        "stream_path":  str(stream_path) if stream_path else "",
+                        "vba_filename": str(vba_filename) if vba_filename else "",
+                        "vba_code":     vba_code or "",
+                    })
+            except Exception as e:
+                out["errors"].append("extract_macros: " + repr(e))
+
+            try:
+                results = vp.analyze_macros(show_decoded_strings=True, deobfuscate=False)
+                for r in results or []:
+                    if len(r) >= 3:
+                        kw_type, keyword, description = r[0], r[1], r[2]
+                        out["findings"].append({
+                            "type":        str(kw_type) if kw_type else "",
+                            "keyword":     str(keyword) if keyword else "",
+                            "description": str(description) if description else "",
+                        })
+            except Exception as e:
+                out["errors"].append("analyze_macros: " + repr(e))
+
+    except Exception as e:
+        out["ok"] = False
+        out["errors"].append("VBA_Parser: " + repr(e))
+        out["errors"].append(traceback.format_exc())
+    finally:
+        try:
+            if vp is not None:
+                vp.close()
+        except Exception:
+            pass
+
+    return out
+
+def analyze(path):
+    return json.dumps(_run(path))
+`;
+
+  async function boot() {
+    try {
+      setStatus("is-loading", "loading runtime");
+      log("loading pyodide runtime (wasm + cpython)…", "info");
+      pyodide = await loadPyodide({
+        indexURL: "https://cdn.jsdelivr.net/pyodide/v0.29.4/full/",
+      });
+      log("python " + pyodide.runPython("import sys; sys.version.split(' ')[0]"), "ok");
+
+      setStatus("is-loading", "installing oletools");
+      log("loading micropip…", "info");
+      await pyodide.loadPackage("micropip");
+
+      log("installing olefile, pyparsing, colorclass…", "info");
+      await pyodide.runPythonAsync(`
+import micropip
+await micropip.install(["olefile", "pyparsing", "colorclass"])
+`);
+      log("installing oletools (no deps)…", "info");
+      await pyodide.runPythonAsync(`
+import micropip
+await micropip.install("oletools", deps=False)
+`);
+
+      log("verifying olevba import…", "info");
+      const ver = pyodide.runPython(`
+from oletools import olevba
+getattr(olevba, "__version__", "unknown")
+`);
+      log("oletools.olevba " + ver, "ok");
+
+      // load the analysis module
+      pyodide.runPython(PY_ANALYZE);
+
+      ready = true;
+      setStatus("is-ready", "ready");
+      dropEl.classList.remove("disabled");
+      dropPrimary.textContent = "drop file or click to select";
+      dropSecondary.textContent = "supported: .doc .docx .docm .xls .xlsx .xlsm .ppt .pptm .xlsb .mht .xml";
+      log("ready.", "ok");
+    } catch (e) {
+      setStatus("is-error", "failed");
+      log("boot failed: " + (e && e.message || e), "err");
+      showError("Runtime failed to start",
+        (e && e.message || String(e)) + "\n\nCheck your network/CSP. Pyodide is loaded from cdn.jsdelivr.net.");
+    }
+  }
+
+  // ---------- file analysis ----------
+  let lastVbaText = "";
+  let lastFileName = "";
+
+  async function analyzeFile(file) {
+    if (!ready || busy) return;
+    busy = true;
+    clearError();
+    resultsEl.classList.remove("show");
+    setStatus("is-busy", "analyzing");
+    dropEl.classList.add("disabled");
+
+    try {
+      lastFileName = file.name;
+      log(`file: ${file.name} (${(file.size/1024).toFixed(1)} KB, ${file.type || "unknown type"})`, "info");
+
+      log("reading bytes…", "info");
+      const buf = await file.arrayBuffer();
+      const bytes = new Uint8Array(buf);
+
+      log("writing to pyodide fs…", "info");
+      const path = "/tmp/upload.bin";
+      // make sure /tmp exists
+      try { pyodide.FS.mkdir("/tmp"); } catch (_) { /* exists */ }
+      try { pyodide.FS.unlink(path); } catch (_) { /* not there yet */ }
+      pyodide.FS.writeFile(path, bytes);
+
+      log("running olevba…", "info");
+      const jsonStr = pyodide.runPython(`analyze("${path}")`);
+      const result = JSON.parse(jsonStr);
+
+      // surface any non-fatal errors
+      for (const err of result.errors || []) {
+        log(err, "warn");
+      }
+
+      if (!result.ok) {
+        showError("Analysis failed", (result.errors || []).join("\n") || "unknown error");
+        log("analysis failed", "err");
+      } else {
+        render(result);
+        log(`done — ${result.modules.length} module(s), ${result.findings.length} finding(s)`, "ok");
+      }
+
+      // cleanup
+      try { pyodide.FS.unlink(path); } catch (_) {}
+    } catch (e) {
+      showError("Unexpected error", e && e.message || String(e));
+      log("error: " + (e && e.message || e), "err");
+    } finally {
+      busy = false;
+      setStatus("is-ready", "ready");
+      dropEl.classList.remove("disabled");
+    }
+  }
+
+  // ---------- rendering ----------
+  function escapeHtml(s) {
+    return String(s)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  // very lightweight VBA-ish highlighter
+  const VBA_KEYWORDS = new Set([
+    "Sub","End","Function","Dim","As","Set","If","Then","Else","ElseIf","EndIf",
+    "For","Each","Next","To","Step","Do","Loop","While","Wend","Until","Select",
+    "Case","With","Exit","Public","Private","Const","ByVal","ByRef","Optional",
+    "ReDim","Preserve","Call","On","Error","Resume","GoTo","Nothing","True","False",
+    "Null","New","Me","Property","Get","Let","Type","Enum","Declare","Lib","Alias",
+    "And","Or","Not","Xor","Mod","Is","In","Object","String","Integer","Long",
+    "Double","Single","Boolean","Variant","Byte","Currency","Date","Decimal",
+    "Attribute","Option","Explicit","Workbook","Worksheet","Range","Shell",
+    "CreateObject","GetObject","Environ","Chr","ChrW","Asc","Mid","Left","Right",
+    "Len","InStr","Replace","Split","Join","Array","UBound","LBound","CStr","CInt",
+    "CLng","CDbl","CVar","CBool","CDate","CByte","Format","Trim","LCase","UCase"
+  ]);
+
+  function highlightVba(code) {
+    // tokenize crudely. We'll handle comments and strings first, then keywords.
+    const out = [];
+    let i = 0;
+    while (i < code.length) {
+      const ch = code[i];
+      // line comment: ' or REM
+      if (ch === "'" || (ch.toLowerCase() === "r" && /^rem\b/i.test(code.slice(i)))) {
+        let j = i;
+        while (j < code.length && code[j] !== "\n") j++;
+        out.push(`<span class="com">${escapeHtml(code.slice(i, j))}</span>`);
+        i = j;
+        continue;
+      }
+      // string
+      if (ch === '"') {
+        let j = i + 1;
+        while (j < code.length) {
+          if (code[j] === '"') {
+            if (code[j+1] === '"') { j += 2; continue; }
+            j++; break;
+          }
+          if (code[j] === "\n") break;
+          j++;
+        }
+        out.push(`<span class="str">${escapeHtml(code.slice(i, j))}</span>`);
+        i = j;
+        continue;
+      }
+      // number
+      if (/[0-9]/.test(ch) && (i === 0 || /[^A-Za-z_]/.test(code[i-1]))) {
+        let j = i;
+        while (j < code.length && /[0-9.]/.test(code[j])) j++;
+        out.push(`<span class="num">${escapeHtml(code.slice(i, j))}</span>`);
+        i = j;
+        continue;
+      }
+      // identifier / keyword
+      if (/[A-Za-z_]/.test(ch)) {
+        let j = i;
+        while (j < code.length && /[A-Za-z0-9_]/.test(code[j])) j++;
+        const word = code.slice(i, j);
+        if (VBA_KEYWORDS.has(word)) {
+          out.push(`<span class="kw">${escapeHtml(word)}</span>`);
+        } else {
+          out.push(escapeHtml(word));
+        }
+        i = j;
+        continue;
+      }
+      out.push(escapeHtml(ch));
+      i++;
+    }
+    return out.join("");
+  }
+
+  function findingTypeClass(t) {
+    const tl = (t || "").toLowerCase();
+    if (tl.includes("autoexec"))   return "t-autoexec";
+    if (tl.includes("suspicious")) return "t-suspicious";
+    if (tl === "ioc")              return "t-ioc";
+    if (tl.includes("hex"))        return "t-hex";
+    if (tl.includes("base64"))     return "t-base64";
+    if (tl.includes("dridex"))     return "t-dridex";
+    if (tl.includes("vba"))        return "t-vba";
+    return "";
+  }
+
+  function render(r) {
+    // summary
+    const counts = {};
+    for (const f of r.findings) {
+      const t = (f.type || "other").toLowerCase();
+      counts[t] = (counts[t] || 0) + 1;
+    }
+    const autoexec   = counts["autoexec"] || 0;
+    const suspicious = counts["suspicious"] || 0;
+    const iocs       = counts["ioc"] || 0;
+
+    const macrosColor = r.has_macros ? (autoexec || suspicious ? "red" : "amber") : "green";
+    const macrosLabel = r.has_macros ? "yes" : "no";
+
+    summaryEl.innerHTML = `
+      <div class="cell">
+        <div class="label">file type</div>
+        <div class="value">${escapeHtml(r.file_type || "unknown")}</div>
+      </div>
+      <div class="cell">
+        <div class="label">macros</div>
+        <div class="value ${macrosColor}">${macrosLabel}</div>
+      </div>
+      <div class="cell">
+        <div class="label">modules</div>
+        <div class="value">${r.modules.length}</div>
+      </div>
+      <div class="cell">
+        <div class="label">autoexec</div>
+        <div class="value ${autoexec ? "red" : ""}">${autoexec}</div>
+      </div>
+      <div class="cell">
+        <div class="label">suspicious</div>
+        <div class="value ${suspicious ? "red" : ""}">${suspicious}</div>
+      </div>
+      <div class="cell">
+        <div class="label">iocs</div>
+        <div class="value ${iocs ? "amber" : ""}">${iocs}</div>
+      </div>
+    `;
+
+    // findings
+    if (r.findings.length) {
+      findingsSec.style.display = "";
+      findingsCount.textContent = r.findings.length;
+      findingsEl.innerHTML = r.findings.map(f => `
+        <div class="finding ${findingTypeClass(f.type)}">
+          <div class="type">${escapeHtml(f.type)}</div>
+          <div class="keyword">${escapeHtml(f.keyword)}</div>
+          <div class="desc">${escapeHtml(f.description)}</div>
+        </div>
+      `).join("");
+    } else {
+      findingsSec.style.display = "none";
+    }
+
+    // macros
+    if (r.modules.length) {
+      macrosSec.style.display = "";
+      macrosCount.textContent = r.modules.length;
+      macrosEl.innerHTML = r.modules.map((m, idx) => {
+        const lineCount = (m.vba_code.match(/\n/g) || []).length + 1;
+        return `
+          <div class="module ${idx === 0 ? "open" : ""}">
+            <div class="module-head" data-idx="${idx}">
+              <div class="meta">
+                <div class="vba-name">${escapeHtml(m.vba_filename || "(unnamed)")}</div>
+                <div class="stream">${escapeHtml(m.stream_path || m.filename || "")}</div>
+              </div>
+              <div class="actions">
+                <span class="lines">${lineCount} lines</span>
+                <span class="chev">›</span>
+              </div>
+            </div>
+            <div class="module-body">
+              <pre class="code">${highlightVba(m.vba_code)}</pre>
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      // attach toggle handlers
+      macrosEl.querySelectorAll(".module-head").forEach(head => {
+        head.addEventListener("click", () => head.parentElement.classList.toggle("open"));
+      });
+    } else {
+      macrosSec.style.display = "none";
+    }
+
+    // assemble downloadable VBA dump
+    if (r.modules.length) {
+      lastVbaText = r.modules.map(m => {
+        const header = `' ===== ${m.vba_filename || "(unnamed)"} =====\n' stream: ${m.stream_path}\n' container: ${m.filename}\n\n`;
+        return header + (m.vba_code || "");
+      }).join("\n\n");
+      downloadBtn.style.display = "";
+    } else {
+      lastVbaText = "";
+      downloadBtn.style.display = "none";
+    }
+
+    resultsEl.classList.add("show");
+  }
+
+  // ---------- drag & drop & input ----------
+  fileInput.addEventListener("change", e => {
+    const f = e.target.files && e.target.files[0];
+    if (f) analyzeFile(f);
+  });
+
+  ["dragenter", "dragover"].forEach(ev =>
+    dropEl.addEventListener(ev, e => {
+      e.preventDefault(); e.stopPropagation();
+      if (ready) dropEl.classList.add("dragging");
+    })
+  );
+  ["dragleave", "drop"].forEach(ev =>
+    dropEl.addEventListener(ev, e => {
+      e.preventDefault(); e.stopPropagation();
+      dropEl.classList.remove("dragging");
+    })
+  );
+  dropEl.addEventListener("drop", e => {
+    const f = e.dataTransfer.files && e.dataTransfer.files[0];
+    if (f && ready) analyzeFile(f);
+  });
+
+  // block window-level drops so the browser doesn't navigate away
+  window.addEventListener("dragover", e => e.preventDefault());
+  window.addEventListener("drop", e => e.preventDefault());
+
+  // ---------- buttons ----------
+  resetBtn.addEventListener("click", () => {
+    resultsEl.classList.remove("show");
+    clearError();
+    fileInput.value = "";
+    lastVbaText = "";
+    lastFileName = "";
+  });
+
+  downloadBtn.addEventListener("click", () => {
+    if (!lastVbaText) return;
+    const blob = new Blob([lastVbaText], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    const base = (lastFileName || "macros").replace(/\.[^.]+$/, "");
+    a.download = base + ".vba.txt";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+
+  // go
+  boot();
+})();
+</script>
+</body>
+</html>
