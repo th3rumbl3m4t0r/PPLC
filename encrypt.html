@@ -1,0 +1,555 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>encrypt.html — generate a password-protected HTML page</title>
+<meta name="robots" content="noindex,nofollow">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,300;0,400;0,500;0,700;1,400&display=swap">
+<style>
+  /* ============================================================
+     SHARED PALETTE — keep in sync with the rest of pplc.cz
+     ============================================================ */
+  :root {
+    --bg:        #0d0c0a;
+    --bg-soft:   #14120f;
+    --bg-card:   #181613;
+    --line:      #2a2620;
+    --line-soft: #1d1a16;
+    --fg:        #e8e1d4;
+    --fg-soft:   #b8b0a0;
+    --fg-dim:    #6b6457;
+    --fg-faint:  #3a352e;
+    --amber:     #d4a85a;
+    --amber-dim: #8a6f3c;
+    --red:       #c75c5c;
+    --green:     #7a9560;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--fg);
+    font-family: "JetBrains Mono", ui-monospace, monospace;
+    font-size: 14px;
+    line-height: 1.55;
+    min-height: 100vh;
+    background-image: radial-gradient(circle at 1px 1px, rgba(255,255,255,0.012) 1px, transparent 0);
+    background-size: 3px 3px;
+  }
+  ::selection { background: var(--amber); color: var(--bg); }
+  a { color: var(--amber); text-decoration: none; border-bottom: 1px dotted var(--amber-dim); }
+  a:hover { color: var(--fg); border-bottom-color: var(--fg); }
+
+  .wrap { max-width: 880px; margin: 0 auto; padding: 48px 32px 96px; }
+
+  header {
+    padding-bottom: 24px;
+    border-bottom: 1px solid var(--line);
+    margin-bottom: 32px;
+  }
+  header .name { font-size: 22px; font-weight: 500; letter-spacing: -0.02em; }
+  header .name .dot { color: var(--amber); }
+  header .tag { font-size: 12px; color: var(--fg-dim); margin-top: 6px; }
+
+  .intro { font-size: 13px; color: var(--fg-soft); margin-bottom: 32px; max-width: 72ch; }
+  .intro p { margin: 0 0 10px; }
+  .intro .warn {
+    display: inline-block;
+    border-left: 2px solid var(--amber);
+    padding: 2px 10px;
+    color: var(--fg);
+    font-size: 12px;
+    margin-top: 4px;
+  }
+
+  .field { margin-bottom: 20px; }
+  .field .label {
+    display: block;
+    font-size: 10px;
+    color: var(--fg-dim);
+    text-transform: uppercase;
+    letter-spacing: 0.14em;
+    margin-bottom: 8px;
+  }
+  .field .hint {
+    font-size: 11px;
+    color: var(--fg-faint);
+    margin-top: 6px;
+  }
+
+  textarea, input[type=text], input[type=password], input[type=number] {
+    width: 100%;
+    background: var(--bg-soft);
+    color: var(--fg);
+    border: 1px solid var(--line);
+    padding: 12px 14px;
+    font-family: inherit;
+    font-size: 13px;
+    outline: none;
+    transition: border-color 0.15s;
+  }
+  textarea { min-height: 200px; resize: vertical; font-size: 12px; }
+  textarea:focus, input:focus { border-color: var(--amber-dim); }
+
+  .row { display: flex; gap: 14px; flex-wrap: wrap; }
+  .row .field { flex: 1; min-width: 200px; margin-bottom: 0; }
+
+  .file-pick {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 14px;
+    background: var(--bg-soft);
+    border: 1px dashed var(--line);
+    cursor: pointer;
+    font-size: 12px;
+    color: var(--fg-dim);
+    transition: border-color 0.15s, color 0.15s;
+  }
+  .file-pick:hover { border-color: var(--amber-dim); color: var(--fg); }
+  .file-pick input { display: none; }
+  .file-pick .picked { color: var(--green); }
+
+  .btn {
+    background: transparent;
+    color: var(--fg);
+    border: 1px solid var(--line);
+    padding: 10px 22px;
+    font-family: inherit;
+    font-size: 12px;
+    cursor: pointer;
+    transition: all 0.15s;
+    text-transform: lowercase;
+    letter-spacing: 0.05em;
+    margin-top: 16px;
+  }
+  .btn:hover { border-color: var(--amber); color: var(--amber); }
+  .btn.primary { border-color: var(--amber); color: var(--amber); }
+  .btn.primary:hover { background: var(--amber); color: var(--bg); }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  .status { font-size: 12px; color: var(--fg-dim); margin-top: 12px; }
+  .status.ok  { color: var(--green); }
+  .status.err { color: var(--red); }
+
+  .output {
+    margin-top: 32px;
+    padding: 16px 18px;
+    background: var(--bg-soft);
+    border: 1px solid var(--line);
+    display: none;
+  }
+  .output.show { display: block; }
+  .output h3 {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.14em;
+    color: var(--fg-dim);
+    margin: 0 0 10px;
+    font-weight: 500;
+  }
+  .output .meta { font-size: 11px; color: var(--fg-dim); margin-bottom: 10px; }
+
+  .helper {
+    font-size: 11px;
+    color: var(--fg-dim);
+    margin-top: 24px;
+    padding: 12px 14px;
+    border-left: 1px solid var(--line);
+    background: var(--bg-soft);
+    line-height: 1.75;
+  }
+  .helper code {
+    background: var(--bg);
+    padding: 1px 6px;
+    border: 1px solid var(--line);
+    color: var(--fg);
+    font-size: 11px;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="name">encrypt<span class="dot">.</span>html</div>
+    <div class="tag">turn an HTML file into a password-protected static page</div>
+  </header>
+
+  <div class="intro">
+    <p>Paste or upload an HTML file, set a password, and this tool emits a single self-contained HTML file that prompts for the password and decrypts itself in the browser using AES-GCM via WebCrypto.</p>
+    <p>Decryption happens entirely client-side. No part of the password ever leaves the visitor's browser.</p>
+    <p><span class="warn">anyone who has the encrypted file can brute-force the password offline — pick a long one</span></p>
+  </div>
+
+  <div class="field">
+    <label class="label" for="html-input">html source</label>
+    <label class="file-pick" id="file-pick">
+      <input type="file" id="file-input" accept=".html,.htm,text/html">
+      <span id="file-pick-text">click to load a file, or paste below ↓</span>
+    </label>
+    <textarea id="html-input" placeholder="<!doctype html>&#10;<html>...&#10;</html>" spellcheck="false" autocomplete="off"></textarea>
+    <div class="hint" id="html-meta">0 bytes</div>
+  </div>
+
+  <div class="row">
+    <div class="field">
+      <label class="label" for="password">password</label>
+      <input type="text" id="password" autocomplete="off" spellcheck="false" placeholder="anything memorable">
+      <div class="hint">visible on purpose — copy it somewhere safe before generating</div>
+    </div>
+    <div class="field">
+      <label class="label" for="iters">pbkdf2 iterations</label>
+      <input type="number" id="iters" value="600000" min="100000" max="5000000" step="100000">
+      <div class="hint">higher = slower brute force, slower legit unlock</div>
+    </div>
+  </div>
+
+  <div class="field">
+    <label class="label" for="title">page title (shown on lock screen)</label>
+    <input type="text" id="title" placeholder="restricted" value="restricted">
+    <div class="hint">cosmetic only — appears in the browser tab and above the password box</div>
+  </div>
+
+  <button class="btn primary" id="go">generate encrypted page</button>
+  <div class="status" id="status"></div>
+
+  <div class="output" id="output">
+    <h3>encrypted page ready</h3>
+    <div class="meta" id="output-meta"></div>
+    <button class="btn" id="download">download index.html</button>
+    <button class="btn" id="copy">copy to clipboard</button>
+  </div>
+
+  <div class="helper">
+    <p style="margin:0 0 8px"><strong>How to use the output:</strong> drop the generated <code>index.html</code> into any static-host folder (e.g. <code>/var/www/pplc.cz/secret/</code>). Visiting that URL will show a password prompt; the real page only appears after correct decryption.</p>
+    <p style="margin:0 0 8px"><strong>Threat model:</strong> AES-GCM-256 with PBKDF2-SHA256 key derivation. Wrong passwords fail the AEAD authentication tag, so the script can detect them. The encrypted blob is public — assume an attacker has unlimited offline guesses, so use a passphrase, not a short word.</p>
+    <p style="margin:0"><strong>What's not protected:</strong> the page title, the lock screen design, and the fact that <em>some</em> protected content exists. Search engines can still index the lock screen unless you also add <code>&lt;meta name="robots" content="noindex"&gt;</code> — which the generated template already includes.</p>
+  </div>
+
+</div>
+
+<script>
+(() => {
+  "use strict";
+  const $ = id => document.getElementById(id);
+  const htmlInput   = $("html-input");
+  const htmlMeta    = $("html-meta");
+  const fileInput   = $("file-input");
+  const filePickTxt = $("file-pick-text");
+  const passwordEl  = $("password");
+  const itersEl     = $("iters");
+  const titleEl     = $("title");
+  const goBtn       = $("go");
+  const statusEl    = $("status");
+  const outputEl    = $("output");
+  const outputMeta  = $("output-meta");
+  const downloadBtn = $("download");
+  const copyBtn     = $("copy");
+
+  let lastOutput = "";
+
+  function setStatus(msg, cls = "") {
+    statusEl.textContent = msg;
+    statusEl.className = "status " + cls;
+  }
+
+  function updateMeta() {
+    const n = new Blob([htmlInput.value]).size;
+    htmlMeta.textContent = `${n.toLocaleString()} bytes`;
+  }
+  htmlInput.addEventListener("input", updateMeta);
+
+  fileInput.addEventListener("change", async e => {
+    const f = e.target.files && e.target.files[0];
+    if (!f) return;
+    htmlInput.value = await f.text();
+    filePickTxt.innerHTML = `<span class="picked">loaded ${f.name} (${f.size.toLocaleString()} bytes) — click to replace</span>`;
+    updateMeta();
+  });
+
+  // ---- core crypto ----
+  async function deriveKey(password, salt, iters) {
+    const enc = new TextEncoder();
+    const km = await crypto.subtle.importKey(
+      "raw", enc.encode(password), { name: "PBKDF2" }, false, ["deriveKey"]
+    );
+    return crypto.subtle.deriveKey(
+      { name: "PBKDF2", salt, iterations: iters, hash: "SHA-256" },
+      km,
+      { name: "AES-GCM", length: 256 },
+      false,
+      ["encrypt", "decrypt"]
+    );
+  }
+
+  async function encryptHtml(plaintext, password, iters) {
+    const enc = new TextEncoder();
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const iv   = crypto.getRandomValues(new Uint8Array(12));
+    const key  = await deriveKey(password, salt, iters);
+    const ct   = await crypto.subtle.encrypt(
+      { name: "AES-GCM", iv },
+      key,
+      enc.encode(plaintext)
+    );
+    return { salt, iv, ct: new Uint8Array(ct) };
+  }
+
+  function bytesToB64(bytes) {
+    let s = "";
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      s += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+    }
+    return btoa(s);
+  }
+
+  // ---- the shell template ----
+  // This HTML wraps the encrypted blob. When visited, it shows a password
+  // prompt, derives the key, and decrypts the blob into the document.
+  function buildShell({ saltB64, ivB64, ctB64, iters, title }) {
+    const escTitle = title.replace(/[&<>"']/g, c => (
+      { "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]
+    ));
+
+    // Note: the template uses indented JS only inside the script tag.
+    // CSS variables match the rest of the site so the lock screen blends in.
+    return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>${escTitle}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500&display=swap">
+<style>
+  :root {
+    --bg: #0d0c0a; --bg-soft: #14120f; --line: #2a2620;
+    --fg: #e8e1d4; --fg-soft: #b8b0a0; --fg-dim: #6b6457; --fg-faint: #3a352e;
+    --amber: #d4a85a; --amber-dim: #8a6f3c; --red: #c75c5c; --green: #7a9560;
+  }
+  * { box-sizing: border-box; }
+  html,body { margin:0; padding:0; height:100%; }
+  body {
+    background: var(--bg);
+    color: var(--fg);
+    font-family: "JetBrains Mono", ui-monospace, monospace;
+    font-size: 14px;
+    background-image: radial-gradient(circle at 1px 1px, rgba(255,255,255,0.012) 1px, transparent 0);
+    background-size: 3px 3px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  ::selection { background: var(--amber); color: var(--bg); }
+  .lock {
+    width: min(420px, 90vw);
+    padding: 36px 32px;
+    border: 1px solid var(--line);
+    background: var(--bg-soft);
+  }
+  .lock .title {
+    font-size: 11px;
+    color: var(--fg-dim);
+    text-transform: uppercase;
+    letter-spacing: 0.18em;
+    margin-bottom: 24px;
+    display: flex; align-items: center; gap: 10px;
+  }
+  .lock .title .dot {
+    width: 6px; height: 6px; border-radius: 50%;
+    background: var(--amber);
+  }
+  .lock label {
+    display: block;
+    font-size: 10px;
+    color: var(--fg-dim);
+    text-transform: uppercase;
+    letter-spacing: 0.14em;
+    margin-bottom: 8px;
+  }
+  .lock input {
+    width: 100%;
+    background: var(--bg);
+    color: var(--fg);
+    border: 1px solid var(--line);
+    padding: 12px 14px;
+    font-family: inherit;
+    font-size: 14px;
+    outline: none;
+    transition: border-color 0.15s;
+  }
+  .lock input:focus { border-color: var(--amber-dim); }
+  .lock button {
+    width: 100%;
+    margin-top: 16px;
+    background: transparent;
+    color: var(--amber);
+    border: 1px solid var(--amber);
+    padding: 11px;
+    font-family: inherit;
+    font-size: 12px;
+    cursor: pointer;
+    text-transform: lowercase;
+    letter-spacing: 0.05em;
+    transition: all 0.15s;
+  }
+  .lock button:hover { background: var(--amber); color: var(--bg); }
+  .lock button:disabled { opacity: 0.5; cursor: not-allowed; }
+  .lock .msg {
+    font-size: 11px;
+    margin-top: 14px;
+    min-height: 16px;
+    color: var(--fg-dim);
+  }
+  .lock .msg.err { color: var(--red); }
+  .lock .msg.busy { color: var(--amber); }
+</style>
+</head>
+<body>
+<div class="lock" id="lock">
+  <div class="title"><span class="dot"></span>${escTitle}</div>
+  <label for="pw">password</label>
+  <input type="password" id="pw" autocomplete="off" autofocus>
+  <button id="go">unlock</button>
+  <div class="msg" id="msg"></div>
+</div>
+<script>
+(() => {
+  "use strict";
+  // ---- encrypted payload (base64) ----
+  const SALT  = "${saltB64}";
+  const IV    = "${ivB64}";
+  const CT    = "${ctB64}";
+  const ITERS = ${iters};
+
+  const $ = id => document.getElementById(id);
+  const pwEl  = $("pw");
+  const goEl  = $("go");
+  const msgEl = $("msg");
+
+  function b64ToBytes(b64) {
+    const bin = atob(b64);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  async function unlock() {
+    const pw = pwEl.value;
+    if (!pw) return;
+    goEl.disabled = true;
+    msgEl.className = "msg busy";
+    msgEl.textContent = "deriving key…";
+
+    try {
+      const salt = b64ToBytes(SALT);
+      const iv   = b64ToBytes(IV);
+      const ct   = b64ToBytes(CT);
+
+      const km = await crypto.subtle.importKey(
+        "raw", new TextEncoder().encode(pw),
+        { name: "PBKDF2" }, false, ["deriveKey"]
+      );
+      const key = await crypto.subtle.deriveKey(
+        { name: "PBKDF2", salt, iterations: ITERS, hash: "SHA-256" },
+        km,
+        { name: "AES-GCM", length: 256 },
+        false,
+        ["decrypt"]
+      );
+
+      msgEl.textContent = "decrypting…";
+      const ptBuf = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, ct);
+      const html  = new TextDecoder().decode(ptBuf);
+
+      // Replace the page with the decrypted HTML. Using document.open/write/close
+      // gives the new HTML its own clean document — scripts inside run normally.
+      document.open();
+      document.write(html);
+      document.close();
+    } catch (e) {
+      msgEl.className = "msg err";
+      msgEl.textContent = "wrong password";
+      goEl.disabled = false;
+      pwEl.select();
+    }
+  }
+
+  goEl.addEventListener("click", unlock);
+  pwEl.addEventListener("keydown", e => { if (e.key === "Enter") unlock(); });
+})();
+\u003c/script>
+</body>
+</html>
+`;
+  }
+
+  // ---- go ----
+  goBtn.addEventListener("click", async () => {
+    const plaintext = htmlInput.value;
+    const password  = passwordEl.value;
+    const iters     = Math.max(100000, parseInt(itersEl.value, 10) || 600000);
+    const title     = titleEl.value || "restricted";
+
+    if (!plaintext.trim()) { setStatus("paste or load some HTML first", "err"); return; }
+    if (!password)         { setStatus("password is required", "err"); return; }
+    if (password.length < 8) { setStatus("password is shorter than 8 chars — that's a bad idea", "err"); return; }
+
+    goBtn.disabled = true;
+    setStatus("encrypting…");
+    try {
+      const { salt, iv, ct } = await encryptHtml(plaintext, password, iters);
+      const saltB64 = bytesToB64(salt);
+      const ivB64   = bytesToB64(iv);
+      const ctB64   = bytesToB64(ct);
+
+      lastOutput = buildShell({ saltB64, ivB64, ctB64, iters, title });
+
+      outputMeta.textContent =
+        `plaintext: ${plaintext.length.toLocaleString()} chars · ` +
+        `encrypted page: ${lastOutput.length.toLocaleString()} bytes · ` +
+        `iterations: ${iters.toLocaleString()}`;
+      outputEl.classList.add("show");
+      setStatus("done — download or copy below", "ok");
+    } catch (e) {
+      setStatus("encryption failed: " + (e.message || e), "err");
+    } finally {
+      goBtn.disabled = false;
+    }
+  });
+
+  downloadBtn.addEventListener("click", () => {
+    if (!lastOutput) return;
+    const blob = new Blob([lastOutput], { type: "text/html;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "index.html";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+
+  copyBtn.addEventListener("click", async () => {
+    if (!lastOutput) return;
+    try {
+      await navigator.clipboard.writeText(lastOutput);
+      setStatus("copied to clipboard", "ok");
+    } catch (e) {
+      setStatus("clipboard failed", "err");
+    }
+  });
+
+  updateMeta();
+})();
+</script>
+</body>
+</html>
