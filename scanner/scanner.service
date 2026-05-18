@@ -1,0 +1,59 @@
+# /etc/systemd/system/scanner.service
+#
+# pplc.cz nmap scanner — websocket service on 127.0.0.1:8765
+#
+# Hardening notes:
+#   - Runs as the `scanner` user (no shell, no home dir needed)
+#   - Filesystem is read-only except for /tmp (private)
+#   - No new privileges, no capabilities
+#   - nmap is invoked with -sT (TCP connect) so no CAP_NET_RAW required
+
+[Unit]
+Description=pplc.cz port scanner (websocket frontend for nmap)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=scanner
+Group=scanner
+
+# Secret loaded from a 0600 file owned by root:scanner
+EnvironmentFile=/etc/scanner/scanner.env
+
+ExecStart=/opt/scanner/venv/bin/python /opt/scanner/scanner.py
+Restart=on-failure
+RestartSec=5s
+
+# ---- Sandboxing ----
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+
+# ---- Resource caps ----
+MemoryHigh=128M
+MemoryMax=256M
+TasksMax=64
+LimitNOFILE=1024
+
+# nmap needs to write its data files cache somewhere; /tmp is private+ephemeral
+Environment=HOME=/tmp
+
+# Logging to journal (journalctl -u scanner -f)
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
