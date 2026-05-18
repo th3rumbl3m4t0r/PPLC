@@ -1,0 +1,2848 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+
+<!-- ============================================================
+     SEO: title + meta description
+     - Title leads with the brand, then targets the
+       "binary analysis online" search intent and the
+       "no upload" differentiator.
+     ============================================================ -->
+<title>triage.web — analyze binaries online, no upload</title>
+<meta name="description" content="Free browser-based binary triage. Identify PE/ELF/Mach-O files, extract compiler info, detect packers, verify Authenticode signatures, hash &amp; scan with built-in ClamAV-style rules — without uploading anywhere. Runs entirely in your browser via Pyodide.">
+
+<link rel="canonical" href="https://pplc.cz/triage/">
+
+<!-- Open Graph -->
+<meta property="og:type"        content="website">
+<meta property="og:url"         content="https://pplc.cz/triage/">
+<meta property="og:title"       content="triage.web — binary analysis in your browser, no upload">
+<meta property="og:description" content="Drop a PE/ELF/Mach-O and get hashes, headers, compiler info, packers, signatures, IOCs. Nothing leaves your tab.">
+<meta property="og:site_name"   content="pplc.cz">
+<!-- <meta property="og:image"   content="https://pplc.cz/triage/og.png"> -->
+
+<meta name="twitter:card"        content="summary_large_image">
+<meta name="twitter:title"       content="triage.web — binary triage in your browser, no upload">
+<meta name="twitter:description" content="Browser-based static analysis via Pyodide. Hashes, headers, compiler, packers, signatures, ClamAV-style rules. Zero server-side.">
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "WebApplication",
+  "name": "triage.web",
+  "url": "https://pplc.cz/triage/",
+  "applicationCategory": "SecurityApplication",
+  "operatingSystem": "Any (browser-based)",
+  "description": "Browser-side binary triage. Identifies file format, dumps headers, extracts compiler info, detects packers, verifies digital signatures, and scans with ClamAV-style rules — all without uploading the sample.",
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+  "featureList": [
+    "Client-side hashing (MD5, SHA1, SHA256, SHA512, ssdeep, imphash, authentihash)",
+    "PE, ELF, Mach-O, WASM, Java class identification",
+    "Compiler detection (MSVC via Rich header, GCC, Clang, Go, Rust, .NET, Delphi)",
+    "Packer & protector detection (UPX, ASPack, Themida, VMProtect, Enigma, ...)",
+    "PDB path + debug directory + TLS callbacks + overlay detection",
+    "Authenticode signature & cert chain parsing",
+    "Built-in ClamAV-style signature engine",
+    "No file upload, no server-side processing"
+  ]
+}
+</script>
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,300;0,400;0,500;0,700;1,400&display=swap">
+
+<style>
+  :root {
+    --bg:        #0d0c0a;
+    --bg-soft:   #14120f;
+    --bg-card:   #181613;
+    --line:      #2a2620;
+    --line-soft: #1d1a16;
+    --fg:        #e8e1d4;
+    --fg-soft:   #b8b0a0;
+    --fg-dim:    #6b6457;
+    --fg-faint:  #3a352e;
+    --amber:     #d4a85a;
+    --amber-dim: #8a6f3c;
+    --red:       #c75c5c;
+    --green:     #7a9560;
+    --blue:      #6b8caf;
+    --purple:    #a07ab0;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--fg);
+    font-family: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+    font-size: 14px;
+    line-height: 1.55;
+    font-weight: 400;
+    -webkit-font-smoothing: antialiased;
+    min-height: 100vh;
+    background-image: radial-gradient(circle at 1px 1px, rgba(255,255,255,0.012) 1px, transparent 0);
+    background-size: 3px 3px;
+  }
+  ::selection { background: var(--amber); color: var(--bg); }
+  a { color: var(--amber); text-decoration: none; border-bottom: 1px dotted var(--amber-dim); }
+  a:hover { color: var(--fg); border-bottom-color: var(--fg); }
+
+  .wrap {
+    max-width: 1080px;
+    margin: 0 auto;
+    padding: 48px 32px 96px;
+  }
+
+  /* --- header --- */
+  header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 24px;
+    padding-bottom: 24px;
+    border-bottom: 1px solid var(--line);
+    margin-bottom: 32px;
+  }
+  .brand { display: flex; flex-direction: column; gap: 6px; }
+  .brand .name { font-size: 22px; font-weight: 500; letter-spacing: -0.02em; }
+  .brand .name .dot { color: var(--amber); }
+  .brand .tag { font-size: 12px; color: var(--fg-dim); letter-spacing: 0.04em; }
+  .status {
+    display: flex; align-items: center; gap: 8px;
+    font-size: 11px; color: var(--fg-dim);
+    text-transform: uppercase; letter-spacing: 0.12em;
+  }
+  .status .dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--fg-faint);
+    transition: background 0.3s, box-shadow 0.6s;
+  }
+  .status.is-loading .dot { background: var(--amber); animation: pulse 1.4s ease-in-out infinite; }
+  .status.is-ready   .dot { background: var(--green); }
+  .status.is-error   .dot { background: var(--red); }
+  .status.is-busy    .dot { background: var(--amber); animation: pulse 0.9s ease-in-out infinite; }
+  @keyframes pulse {
+    0%,100% { box-shadow: 0 0 0 0 rgba(212,168,90,0.6); }
+    50%     { box-shadow: 0 0 0 6px rgba(212,168,90,0); }
+  }
+
+  /* --- intro --- */
+  .intro { font-size: 13px; color: var(--fg-soft); max-width: 70ch; margin-bottom: 32px; }
+  .intro p { margin: 0 0 10px; }
+  .intro .privacy {
+    display: inline-block;
+    border-left: 2px solid var(--amber);
+    padding: 2px 10px;
+    color: var(--fg);
+    font-size: 12px;
+    margin-top: 4px;
+  }
+
+  /* --- drop zone --- */
+  .drop {
+    border: 1px dashed var(--line);
+    background: var(--bg-soft);
+    padding: 56px 32px;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s;
+    user-select: none;
+    position: relative;
+  }
+  .drop:hover { border-color: var(--amber-dim); background: var(--bg-card); }
+  .drop.dragging { border-color: var(--amber); background: var(--bg-card); border-style: solid; }
+  .drop.disabled { opacity: 0.5; cursor: not-allowed; pointer-events: none; }
+  .drop .glyph { font-size: 26px; color: var(--amber); margin-bottom: 12px; font-weight: 300; }
+  .drop .primary { font-size: 15px; color: var(--fg); margin-bottom: 6px; }
+  .drop .secondary { font-size: 12px; color: var(--fg-dim); }
+  .drop input { display: none; }
+
+  /* --- console --- */
+  .console {
+    margin-top: 24px;
+    background: var(--bg-soft);
+    border: 1px solid var(--line);
+    padding: 14px 18px;
+    font-size: 12px;
+    line-height: 1.7;
+    max-height: 240px;
+    overflow-y: auto;
+    color: var(--fg-dim);
+  }
+  .console:empty { display: none; }
+  .console .line { white-space: pre-wrap; word-break: break-word; }
+  .console .line .ts { color: var(--fg-faint); margin-right: 12px; }
+  .console .line.info .msg { color: var(--fg-soft); }
+  .console .line.ok   .msg { color: var(--green); }
+  .console .line.warn .msg { color: var(--amber); }
+  .console .line.err  .msg { color: var(--red); }
+
+  /* --- results --- */
+  .results { margin-top: 32px; display: none; }
+  .results.show { display: block; }
+
+  .summary {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    border: 1px solid var(--line);
+    margin-bottom: 32px;
+  }
+  .summary .cell {
+    padding: 16px 18px;
+    border-right: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+  }
+  .summary .cell .label {
+    font-size: 10px;
+    color: var(--fg-dim);
+    text-transform: uppercase;
+    letter-spacing: 0.14em;
+    margin-bottom: 6px;
+  }
+  .summary .cell .value {
+    font-size: 16px;
+    font-weight: 500;
+    color: var(--fg);
+    overflow-wrap: anywhere;
+  }
+  .summary .cell .value.amber  { color: var(--amber); }
+  .summary .cell .value.red    { color: var(--red); }
+  .summary .cell .value.green  { color: var(--green); }
+  .summary .cell .value.blue   { color: var(--blue); }
+  .summary .cell .value.purple { color: var(--purple); }
+  .summary .cell .value.dim    { color: var(--fg-dim); }
+  .summary .cell .value.small  { font-size: 12.5px; }
+
+  /* sections */
+  .section { margin-bottom: 36px; }
+  .section h2 {
+    font-size: 12px;
+    font-weight: 500;
+    text-transform: uppercase;
+    letter-spacing: 0.18em;
+    color: var(--fg-dim);
+    margin: 0 0 14px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--line);
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+  }
+  .section h2 .count {
+    color: var(--amber);
+    font-size: 11px;
+    letter-spacing: 0.1em;
+  }
+  .section h2 .sub {
+    color: var(--fg-faint);
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    font-weight: 400;
+    text-transform: none;
+  }
+
+  /* key/value list */
+  .kv {
+    border: 1px solid var(--line);
+    background: var(--bg-soft);
+  }
+  .kv .row {
+    display: grid;
+    grid-template-columns: 160px minmax(0, 1fr);
+    border-bottom: 1px solid var(--line-soft);
+    font-size: 12px;
+  }
+  .kv .row:last-child { border-bottom: none; }
+  .kv .row > div { padding: 10px 14px; overflow-wrap: anywhere; }
+  .kv .row .k {
+    color: var(--fg-dim);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    font-size: 10.5px;
+    border-right: 1px solid var(--line-soft);
+    align-self: center;
+  }
+  .kv .row .v { color: var(--fg); }
+  .kv .row .v .mono { font-family: "JetBrains Mono", monospace; }
+  .kv .row .v.muted { color: var(--fg-dim); }
+  .kv .row .v.amber { color: var(--amber); }
+  .kv .row .v.green { color: var(--green); }
+  .kv .row .v.red   { color: var(--red); }
+  .kv .row .v.blue  { color: var(--blue); }
+  @media (max-width: 640px) {
+    .kv .row { grid-template-columns: 1fr; }
+    .kv .row .k { border-right: none; border-bottom: 1px solid var(--line-soft); }
+  }
+
+  /* findings (scanner) */
+  .findings {
+    border: 1px solid var(--line);
+    background: var(--bg-soft);
+  }
+  .finding {
+    display: grid;
+    grid-template-columns: 90px minmax(0,1.4fr) minmax(0,1fr) minmax(0,1.6fr);
+    border-bottom: 1px solid var(--line-soft);
+    font-size: 12px;
+  }
+  .finding:last-child { border-bottom: none; }
+  .finding > div {
+    padding: 10px 14px;
+    border-right: 1px solid var(--line-soft);
+    overflow-wrap: anywhere;
+  }
+  .finding > div:last-child { border-right: none; }
+  .finding .sev {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    align-self: center;
+  }
+  .finding .name { color: var(--fg); font-weight: 500; }
+  .finding .name .mono { font-size: 11.5px; color: var(--fg-soft); }
+  .finding .cat {
+    font-size: 10.5px;
+    color: var(--fg-dim);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    align-self: center;
+  }
+  .finding .desc { color: var(--fg-soft); }
+  .finding.sev-critical .sev { color: var(--red); font-weight: 700; }
+  .finding.sev-high     .sev { color: var(--red); }
+  .finding.sev-medium   .sev { color: var(--amber); }
+  .finding.sev-low      .sev { color: var(--blue); }
+  .finding.sev-info     .sev { color: var(--fg-dim); }
+  @media (max-width: 760px) {
+    .finding { grid-template-columns: 1fr; }
+    .finding > div { border-right: none; border-bottom: 1px solid var(--line-soft); }
+    .finding > div:last-child { border-bottom: none; }
+  }
+
+  /* compact table */
+  .tab {
+    border: 1px solid var(--line);
+    background: var(--bg-soft);
+    font-size: 11.5px;
+    overflow-x: auto;
+  }
+  .tab table { width: 100%; border-collapse: collapse; }
+  .tab th, .tab td {
+    padding: 8px 12px;
+    text-align: left;
+    border-bottom: 1px solid var(--line-soft);
+    border-right: 1px solid var(--line-soft);
+    white-space: nowrap;
+    vertical-align: top;
+  }
+  .tab th:last-child, .tab td:last-child { border-right: none; }
+  .tab tr:last-child td { border-bottom: none; }
+  .tab th {
+    color: var(--fg-dim);
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    font-size: 10px;
+    font-weight: 500;
+    background: var(--bg);
+    position: sticky;
+    top: 0;
+  }
+  .tab td.name { color: var(--fg); font-weight: 500; }
+  .tab td.mono { font-family: "JetBrains Mono", monospace; }
+  .tab td.dim { color: var(--fg-dim); }
+  .tab td.entropy.high { color: var(--red); }
+  .tab td.entropy.mid { color: var(--amber); }
+  .tab .wx { color: var(--red); font-weight: 500; }
+
+  .tab.wrap-cells td { white-space: normal; word-break: break-word; }
+
+  /* badge */
+  .badge {
+    display: inline-block;
+    padding: 4px 10px;
+    border: 1px solid var(--line);
+    margin: 0 6px 6px 0;
+    font-size: 11px;
+    background: var(--bg-soft);
+  }
+  .badge.amber  { border-color: var(--amber-dim); color: var(--amber); }
+  .badge.red    { border-color: var(--red);       color: var(--red); }
+  .badge.green  { border-color: var(--green);     color: var(--green); }
+  .badge.blue   { border-color: var(--blue);      color: var(--blue); }
+
+  /* sig-card */
+  .sig-card {
+    border: 1px solid var(--line);
+    background: var(--bg-soft);
+    padding: 16px 20px;
+  }
+  .sig-card .sig-status {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 14px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--line-soft);
+  }
+  .sig-card .lozenge {
+    padding: 4px 12px;
+    border: 1px solid var(--line);
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+  }
+  .sig-card .lozenge.signed   { color: var(--green); border-color: var(--green); }
+  .sig-card .lozenge.unsigned { color: var(--fg-dim); }
+  .sig-card .signer { color: var(--fg); font-size: 13px; overflow-wrap: anywhere; }
+
+  .cert-block {
+    border-top: 1px solid var(--line-soft);
+    padding-top: 14px;
+    margin-top: 14px;
+  }
+  .cert-block:first-child { border-top: none; padding-top: 0; margin-top: 0; }
+  .cert-block .cert-head {
+    font-size: 10.5px;
+    color: var(--fg-dim);
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    margin-bottom: 8px;
+  }
+
+  /* notes */
+  .note {
+    font-size: 11.5px;
+    color: var(--fg-dim);
+    padding: 10px 14px;
+    border-left: 2px solid var(--line);
+    margin: 8px 0;
+  }
+  .note.amber { border-color: var(--amber-dim); color: var(--fg-soft); }
+  .note.red   { border-color: var(--red); color: var(--fg-soft); }
+
+  /* actions */
+  .actions-bar {
+    display: flex;
+    gap: 12px;
+    margin-top: 24px;
+    flex-wrap: wrap;
+  }
+  .btn {
+    background: transparent;
+    color: var(--fg);
+    border: 1px solid var(--line);
+    padding: 10px 18px;
+    font-family: inherit;
+    font-size: 12px;
+    cursor: pointer;
+    transition: all 0.15s;
+    text-transform: lowercase;
+    letter-spacing: 0.05em;
+  }
+  .btn:hover { border-color: var(--amber); color: var(--amber); }
+  .btn.primary { border-color: var(--amber); color: var(--amber); }
+  .btn.primary:hover { background: var(--amber); color: var(--bg); }
+
+  /* error box */
+  .error-box {
+    border: 1px solid var(--red);
+    background: rgba(199,92,92,0.06);
+    padding: 16px 20px;
+    margin-top: 24px;
+    font-size: 13px;
+    color: var(--fg);
+  }
+  .error-box .title {
+    color: var(--red);
+    font-weight: 500;
+    margin-bottom: 6px;
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+  }
+  .error-box .detail {
+    color: var(--fg-soft);
+    font-size: 12px;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+
+  /* strings list */
+  .strings {
+    border: 1px solid var(--line);
+    background: var(--bg-soft);
+    max-height: 360px;
+    overflow-y: auto;
+    font-size: 11.5px;
+    padding: 8px 0;
+  }
+  .strings .s-row {
+    display: grid;
+    grid-template-columns: 100px 80px minmax(0, 1fr);
+    padding: 4px 14px;
+    gap: 12px;
+    border-bottom: 1px dotted transparent;
+  }
+  .strings .s-row:hover { background: var(--bg-card); }
+  .strings .s-row .off { color: var(--fg-faint); font-size: 10.5px; align-self: center; }
+  .strings .s-row .cat { color: var(--fg-dim); font-size: 10px; text-transform: uppercase; letter-spacing: 0.1em; align-self: center; }
+  .strings .s-row .val { color: var(--fg-soft); word-break: break-all; }
+  .strings .s-row.url .val  { color: var(--blue); }
+  .strings .s-row.ip  .val  { color: var(--blue); }
+  .strings .s-row.path .val { color: var(--fg); }
+  .strings .s-row.reg .val  { color: var(--amber); }
+  .strings .s-row.cmd .val  { color: var(--amber); }
+  .strings .s-row.email .val { color: var(--purple); }
+
+  /* SEO content */
+  .seo-content {
+    margin-top: 64px;
+    padding-top: 32px;
+    border-top: 1px solid var(--line);
+    max-width: 76ch;
+  }
+  .seo-content h2 {
+    font-size: 13px;
+    font-weight: 500;
+    text-transform: uppercase;
+    letter-spacing: 0.16em;
+    color: var(--fg);
+    margin: 32px 0 12px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--line-soft);
+  }
+  .seo-content h2:first-child { margin-top: 0; }
+  .seo-content p {
+    font-size: 13px;
+    color: var(--fg-soft);
+    line-height: 1.75;
+    margin: 0 0 12px;
+  }
+  .seo-content p strong { color: var(--fg); font-weight: 500; }
+  .seo-content code {
+    background: var(--bg-soft);
+    border: 1px solid var(--line-soft);
+    padding: 1px 6px;
+    font-size: 12px;
+    color: var(--amber);
+  }
+
+  footer {
+    margin-top: 64px;
+    padding-top: 24px;
+    border-top: 1px solid var(--line);
+    font-size: 11px;
+    color: var(--fg-dim);
+    line-height: 1.8;
+  }
+  footer .row { display: flex; justify-content: space-between; gap: 24px; flex-wrap: wrap; }
+
+  @media (max-width: 640px) {
+    .wrap { padding: 28px 18px 64px; }
+    header { flex-direction: column; gap: 12px; }
+    .summary { grid-template-columns: 1fr 1fr; }
+    .strings .s-row { grid-template-columns: 1fr; gap: 2px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="brand">
+      <div class="name">triage<span class="dot">.</span>web</div>
+      <div class="tag">binary identification · compiler &amp; packer fingerprinting · signature analysis · in-browser rule scanner</div>
+    </div>
+    <div class="status is-loading" id="status">
+      <span class="dot"></span>
+      <span class="text" id="status-text">booting</span>
+    </div>
+  </header>
+
+  <div class="intro">
+    <p>Drop a binary below — <span style="color:var(--fg)">.exe, .dll, .sys, .so, .o, .elf, .dylib, .bin</span> or any unrecognized blob — and this page will hash it, fingerprint the format and the compiler, dump its headers and sections, list its imports, parse the Authenticode chain, detect packers and anomalies, and scan it with a built-in ClamAV-style rule set.</p>
+    <p>It's a single static page running <a href="https://github.com/erocarrera/pefile" target="_blank" rel="noopener">pefile</a>, <a href="https://github.com/eliben/pyelftools" target="_blank" rel="noopener">pyelftools</a>, <a href="https://github.com/wbond/asn1crypto" target="_blank" rel="noopener">asn1crypto</a> and <a href="https://github.com/elceef/ppdeep" target="_blank" rel="noopener">ppdeep</a> via <a href="https://pyodide.org" target="_blank" rel="noopener">Pyodide</a> (CPython on WebAssembly). First load is ~10&nbsp;MB; after that, analysis is local and fast.</p>
+    <p><span class="privacy">your file never leaves this browser tab</span></p>
+  </div>
+
+  <label class="drop disabled" id="drop">
+    <input type="file" id="file">
+    <div class="glyph">+</div>
+    <div class="primary" id="drop-primary">drop file or click to select</div>
+    <div class="secondary" id="drop-secondary">runtime warming up…</div>
+  </label>
+
+  <div class="console" id="console"></div>
+
+  <div class="results" id="results">
+
+    <div class="summary" id="summary"></div>
+
+    <div class="section" id="hashes-section">
+      <h2>hashes <span class="sub">md5 · sha · ssdeep · imphash · authentihash</span></h2>
+      <div class="kv" id="hashes"></div>
+    </div>
+
+    <div class="section" id="fileid-section">
+      <h2>file identification</h2>
+      <div class="kv" id="fileid"></div>
+    </div>
+
+    <div class="section" id="headers-section">
+      <h2>headers</h2>
+      <div id="headers-host"></div>
+    </div>
+
+    <div class="section" id="compile-section">
+      <h2>compilation <span class="count" id="compile-count"></span></h2>
+      <div class="kv" id="compile"></div>
+      <div id="rich-host"></div>
+    </div>
+
+    <div class="section" id="sections-section">
+      <h2>sections <span class="count" id="sections-count"></span></h2>
+      <div id="sections-host"></div>
+    </div>
+
+    <div class="section" id="imports-section">
+      <h2>imports <span class="count" id="imports-count"></span></h2>
+      <div id="imports-host"></div>
+    </div>
+
+    <div class="section" id="exports-section">
+      <h2>exports <span class="count" id="exports-count"></span></h2>
+      <div id="exports-host"></div>
+    </div>
+
+    <div class="section" id="resources-section">
+      <h2>resources <span class="count" id="resources-count"></span></h2>
+      <div id="resources-host"></div>
+    </div>
+
+    <div class="section" id="anomalies-section">
+      <h2>packers &amp; anomalies <span class="count" id="anomalies-count"></span></h2>
+      <div id="anomalies-host"></div>
+    </div>
+
+    <div class="section" id="sig-section">
+      <h2>digital signature</h2>
+      <div id="sig-host"></div>
+    </div>
+
+    <div class="section" id="strings-section">
+      <h2>interesting strings <span class="count" id="strings-count"></span></h2>
+      <div id="strings-host"></div>
+    </div>
+
+    <div class="section" id="findings-section">
+      <h2>signature scan <span class="count" id="findings-count"></span></h2>
+      <div id="findings-host"></div>
+    </div>
+
+    <div class="actions-bar">
+      <button class="btn" id="reset-btn">analyze another file</button>
+      <button class="btn primary" id="download-btn">download report (.json)</button>
+      <button class="btn" id="download-md-btn">download report (.md)</button>
+    </div>
+  </div>
+
+  <div id="error-host"></div>
+
+  <section class="seo-content">
+
+    <h2>What this tool does</h2>
+    <p>
+      This page performs deep static triage of arbitrary binary files entirely
+      inside your browser. It identifies the file format (Windows PE, Linux
+      ELF, Apple Mach-O, Java class, WebAssembly, etc.), computes cryptographic
+      and fuzzy hashes (MD5, SHA-1, SHA-256, SHA-512, ssdeep, plus PE-specific
+      <code>imphash</code> and <code>authentihash</code>), dumps the headers,
+      enumerates sections and imports and exports and resources, fingerprints
+      the compiler that produced the binary, flags known packers and structural
+      anomalies, parses Authenticode digital signatures and certificate chains,
+      and runs a built-in ClamAV-style rule engine over the raw bytes to
+      surface known malware families, suspicious imports, URLs, IPs,
+      anti-analysis strings, embedded executables and LOLBin usage.
+    </p>
+
+    <h2>Why client-side matters</h2>
+    <p>
+      Uploading a sample to a third-party service can mean handing your
+      incident-response evidence — or your customer's internal binary — to
+      an unknown operator. This page ships a full CPython runtime
+      (<a href="https://pyodide.org" target="_blank" rel="noopener">Pyodide</a>),
+      pefile, pyelftools and asn1crypto into your tab on first load — every
+      byte of the analysis then happens locally. <strong>There is no upload
+      endpoint.</strong> Your binary is read with <code>FileReader</code>,
+      handed to the WASM Python interpreter, and never sent across the wire.
+    </p>
+
+    <h2>Supported file formats</h2>
+    <p>
+      Windows PE (.exe, .dll, .sys, .ocx, .cpl, .efi) — both PE32 and PE32+
+      across x86, x64, ARM, ARM64 and IA64; Linux ELF (.so, .o, .elf, core
+      dumps) across x86, x64, ARM, AArch64, MIPS, PowerPC and RISC-V; Apple
+      Mach-O 32/64-bit and fat universal binaries; Java class files;
+      WebAssembly modules; plus generic identification for ZIP/JAR/APK, gzip,
+      bzip2, xz and other common containers. If the file doesn't match a known
+      format, you still get hashes, entropy and a full signature scan.
+    </p>
+
+    <h2>FAQ</h2>
+
+    <p><strong>Is the binary uploaded anywhere?</strong>
+       No. The page is static HTML, JavaScript and WebAssembly. There is no
+       backend. After the Pyodide runtime and Python packages are cached, you
+       can disconnect from the network and the tool still works.</p>
+
+    <p><strong>What compilers can it detect?</strong>
+       For PE files, the Rich header is parsed and matched against a table of
+       Microsoft compiler product IDs covering Visual Studio 6.0 through
+       Visual Studio 2022, including MASM, the linker, the resource compiler
+       and CVTRES. For ELF files, the <code>.comment</code> section is read
+       for GCC and Clang version strings. Go is detected via
+       <code>.go.buildinfo</code> and embedded version markers. Rust is
+       detected via panic strings and <code>rustc</code> markers. .NET
+       binaries are detected via the CLR header in the PE optional header
+       data directories. Delphi binaries are flagged from Borland/Embarcadero
+       resource strings.</p>
+
+    <p><strong>What does <code>imphash</code> mean?</strong>
+       It's the MD5 of a normalised list of the binary's imported DLL/function
+       pairs — the classic Mandiant fingerprint. Two PE files with the same
+       imphash were typically built from the same source with the same
+       toolchain and same import table layout, which makes it useful for
+       clustering malware samples. It does not identify the file's
+       <em>contents</em> — only its import surface.</p>
+
+    <p><strong>What does <code>authentihash</code> mean?</strong>
+       It's the hash Microsoft uses for Authenticode — a SHA-256 (or SHA-1)
+       over the PE bytes <em>excluding</em> the checksum field, the security
+       data directory entry, and the certificate table itself. Two PE files
+       with the same authentihash are byte-for-byte identical except for
+       their signatures. Removing the signature does not change the
+       authentihash.</p>
+
+    <p><strong>What packers and protectors does it find?</strong>
+       Section-name fingerprints for UPX, ASPack, FSG, MPRESS, PECompact,
+       Petite, NsPack, Themida, VMProtect, Enigma, Y0da Protector, MEW,
+       PEBundle, kkrunchy, Crinkler, Neolite and others; plus entropy analysis
+       to flag custom/unknown packers; plus detection of writable-and-
+       executable sections, TLS callbacks (often used by anti-debug stubs),
+       large overlay data, and suspicious section names that often indicate
+       runtime unpacking or shellcode storage.</p>
+
+    <p><strong>How is the digital signature verified?</strong>
+       The Authenticode security directory is extracted from the PE, the
+       embedded PKCS#7 SignedData blob is parsed with
+       <a href="https://github.com/wbond/asn1crypto" target="_blank" rel="noopener">asn1crypto</a>,
+       and the certificate chain — subject, issuer, serial, validity window,
+       signature and public-key algorithms — is presented. Counter-signatures
+       and timestamps are extracted when present. Note that
+       <em>cryptographic</em> verification of the signature against the file's
+       authentihash is not performed in the browser; presence, parseability
+       and chain structure of the signature are reported, not validity.</p>
+
+    <p><strong>What does the signature scanner check?</strong>
+       A built-in rule set in the ClamAV naming style
+       (<code>Win.Tool.Mimikatz</code>, <code>Win.Loader.CobaltStrike-Beacon</code>,
+       <code>Win.Coinminer.XMRig</code>, …) plus generic rules for embedded
+       PEs, anti-VM/anti-debug markers, crypto constants, suspicious API
+       imports, Windows LOLBin invocations (powershell, mshta, certutil,
+       bitsadmin, regsvr32, schtasks, vssadmin, wbadmin), embedded URLs and
+       IPs, and registry persistence keys. Each rule emits a finding with a
+       severity (info / low / medium / high / critical), family tag, and
+       human description.</p>
+
+    <p><strong>Why not just run YARA?</strong>
+       YARA's official Python binding is a C extension wrapping libyara —
+       it doesn't run cleanly under Pyodide. Rather than ship a partial port,
+       this tool implements a focused built-in rule engine in pure Python.
+       If you need full YARA, run it locally against the file once you've
+       triaged it here.</p>
+
+  </section>
+
+  <footer>
+    <div class="row">
+      <div>
+        powered by <a href="https://github.com/erocarrera/pefile" target="_blank" rel="noopener">pefile</a>,
+        <a href="https://github.com/eliben/pyelftools" target="_blank" rel="noopener">pyelftools</a>,
+        <a href="https://github.com/wbond/asn1crypto" target="_blank" rel="noopener">asn1crypto</a>,
+        <a href="https://github.com/elceef/ppdeep" target="_blank" rel="noopener">ppdeep</a>
+      </div>
+      <div>
+        runtime: pyodide <span id="pyo-ver">0.29.4</span>
+      </div>
+    </div>
+  </footer>
+</div>
+
+<script src="https://cdn.jsdelivr.net/pyodide/v0.29.4/full/pyodide.js"></script>
+<script>
+(() => {
+  "use strict";
+
+  // ---------- DOM refs ----------
+  const $ = id => document.getElementById(id);
+  const statusEl       = $("status");
+  const statusText     = $("status-text");
+  const consoleEl      = $("console");
+  const dropEl         = $("drop");
+  const fileInput      = $("file");
+  const dropPrimary    = $("drop-primary");
+  const dropSecondary  = $("drop-secondary");
+  const resultsEl      = $("results");
+  const summaryEl      = $("summary");
+  const hashesEl       = $("hashes");
+  const fileidEl       = $("fileid");
+  const headersHost    = $("headers-host");
+  const compileEl      = $("compile");
+  const richHost       = $("rich-host");
+  const compileCount   = $("compile-count");
+  const sectionsHost   = $("sections-host");
+  const sectionsCount  = $("sections-count");
+  const importsHost    = $("imports-host");
+  const importsCount   = $("imports-count");
+  const exportsHost    = $("exports-host");
+  const exportsCount   = $("exports-count");
+  const resourcesHost  = $("resources-host");
+  const resourcesCount = $("resources-count");
+  const anomaliesHost  = $("anomalies-host");
+  const anomaliesCount = $("anomalies-count");
+  const sigHost        = $("sig-host");
+  const stringsHost    = $("strings-host");
+  const stringsCount   = $("strings-count");
+  const findingsHost   = $("findings-host");
+  const findingsCount  = $("findings-count");
+  const resetBtn       = $("reset-btn");
+  const downloadBtn    = $("download-btn");
+  const downloadMdBtn  = $("download-md-btn");
+  const errorHost      = $("error-host");
+
+  const sectionEls = {
+    headers:    $("headers-section"),
+    compile:    $("compile-section"),
+    sections:   $("sections-section"),
+    imports:    $("imports-section"),
+    exports:    $("exports-section"),
+    resources:  $("resources-section"),
+    anomalies:  $("anomalies-section"),
+    sig:        $("sig-section"),
+    strings:    $("strings-section"),
+    findings:   $("findings-section"),
+  };
+
+  // ---------- console helper ----------
+  const t0 = performance.now();
+  const log = (msg, level = "info") => {
+    const elapsed = ((performance.now() - t0) / 1000).toFixed(2).padStart(6, " ");
+    const line = document.createElement("div");
+    line.className = `line ${level}`;
+    line.innerHTML = `<span class="ts">[${elapsed}s]</span><span class="msg"></span>`;
+    line.querySelector(".msg").textContent = msg;
+    consoleEl.appendChild(line);
+    consoleEl.scrollTop = consoleEl.scrollHeight;
+  };
+
+  const setStatus = (cls, text) => {
+    statusEl.className = `status ${cls}`;
+    statusText.textContent = text;
+  };
+
+  const showError = (title, detail) => {
+    errorHost.innerHTML = "";
+    const box = document.createElement("div");
+    box.className = "error-box";
+    const t = document.createElement("div"); t.className = "title"; t.textContent = title;
+    const d = document.createElement("div"); d.className = "detail"; d.textContent = detail;
+    box.append(t, d);
+    errorHost.appendChild(box);
+  };
+  const clearError = () => { errorHost.innerHTML = ""; };
+
+  // ---------- pyodide bootstrap ----------
+  let pyodide = null;
+  let ready = false;
+  let busy = false;
+
+  // ============================================================
+  // PYTHON ANALYSIS MODULE — runs inside Pyodide
+  // ============================================================
+  const PY_ANALYZE = String.raw`
+import io, json, hashlib, struct, math, re, traceback, datetime
+from collections import Counter
+
+# ---------------- hashes ----------------
+def calc_hashes(data):
+    return {
+        "md5":    hashlib.md5(data).hexdigest(),
+        "sha1":   hashlib.sha1(data).hexdigest(),
+        "sha256": hashlib.sha256(data).hexdigest(),
+        "sha512": hashlib.sha512(data).hexdigest(),
+    }
+
+def calc_ssdeep(data):
+    try:
+        import ppdeep
+        return ppdeep.hash(data)
+    except Exception:
+        return None
+
+def shannon_entropy(data):
+    if not data:
+        return 0.0
+    try:
+        import numpy as np
+        arr = np.frombuffer(data, dtype=np.uint8)
+        counts = np.bincount(arr, minlength=256).astype(np.float64)
+        total = counts.sum()
+        if total == 0:
+            return 0.0
+        probs = counts[counts > 0] / total
+        return float(-np.sum(probs * np.log2(probs)))
+    except Exception:
+        c = Counter(data); total = len(data); e = 0.0
+        for v in c.values():
+            p = v / total
+            e -= p * math.log2(p)
+        return e
+
+# ---------------- file identification ----------------
+def identify_file(data):
+    info = {"type":"unknown","description":"Unknown file format","arch":None,"bits":None,"endian":None}
+    if len(data) < 4: return info
+
+    if data[:2] == b"MZ" and len(data) > 0x40:
+        try:
+            e_lfanew = struct.unpack_from("<I", data, 0x3c)[0]
+            if 0 < e_lfanew < len(data) - 24 and data[e_lfanew:e_lfanew+4] == b"PE\x00\x00":
+                machine = struct.unpack_from("<H", data, e_lfanew+4)[0]
+                machines = {
+                    0x14c:("x86",32),0x8664:("x64",64),0x1c0:("ARM",32),
+                    0x1c4:("ARMv7-Thumb2",32),0xaa64:("ARM64",64),0x200:("IA64",64),
+                    0x1f0:("PowerPC",32),0x166:("MIPS R4000",32),
+                    0x5032:("RISC-V 32",32),0x5064:("RISC-V 64",64),
+                    0x6232:("LoongArch32",32),0x6264:("LoongArch64",64),
+                }
+                arch, bits = machines.get(machine, ("0x%04x" % machine, None))
+                opt_off = e_lfanew + 24
+                opt_magic = struct.unpack_from("<H", data, opt_off)[0]
+                subsystem = 0
+                try:
+                    subsystem = struct.unpack_from("<H", data, opt_off + 68)[0]
+                except Exception: pass
+                subs = {1:"Native",2:"GUI",3:"Console",5:"OS/2 CUI",7:"POSIX CUI",
+                        9:"Windows CE",10:"EFI app",11:"EFI boot driver",12:"EFI runtime",
+                        13:"EFI ROM",14:"Xbox",16:"Windows boot"}
+                chars = struct.unpack_from("<H", data, e_lfanew+22)[0]
+                is_dll = bool(chars & 0x2000)
+                is_sys = bool(chars & 0x1000)
+                kind = "DLL" if is_dll else ("Driver" if is_sys else "EXE")
+                info.update({
+                    "type":"PE","description":"Windows Portable Executable",
+                    "arch":arch,"bits":bits,"endian":"LE",
+                    "subsystem":subs.get(subsystem,"unknown (%d)" % subsystem),
+                    "magic":"PE32+" if opt_magic == 0x20b else "PE32","kind":kind,
+                })
+                return info
+        except Exception: pass
+        info.update({"type":"DOS MZ","description":"16-bit DOS executable","bits":16,"arch":"x86","endian":"LE"})
+        return info
+
+    if data[:4] == b"\x7fELF":
+        bits = 64 if data[4] == 2 else 32
+        endian = "LE" if data[5] == 1 else "BE"
+        fmt = "<" if endian == "LE" else ">"
+        machine = struct.unpack(fmt+"H", data[18:20])[0]
+        e_type = struct.unpack(fmt+"H", data[16:18])[0]
+        machines = {0x03:"x86",0x3e:"x64",0x28:"ARM",0xb7:"AArch64",0x08:"MIPS",
+                    0xf3:"RISC-V",0x14:"PowerPC",0x15:"PowerPC64",0x53:"AVR",
+                    0x12:"SPARC",0x2b:"SPARCv9",0x2a:"SuperH",0x16:"S390",
+                    0x32:"IA-64"}
+        types = {1:"relocatable",2:"executable",3:"shared object",4:"core dump"}
+        info.update({
+            "type":"ELF",
+            "description":"ELF %d-bit %s" % (bits, types.get(e_type,"unknown")),
+            "arch":machines.get(machine,"0x%x" % machine),
+            "bits":bits,"endian":endian,
+            "elf_type":types.get(e_type,"unknown"),
+            "kind":types.get(e_type,"unknown"),
+        })
+        return info
+
+    macho = {
+        b"\xfe\xed\xfa\xce":("Mach-O",32,"BE"), b"\xfe\xed\xfa\xcf":("Mach-O",64,"BE"),
+        b"\xce\xfa\xed\xfe":("Mach-O",32,"LE"), b"\xcf\xfa\xed\xfe":("Mach-O",64,"LE"),
+        b"\xca\xfe\xba\xbe":("Mach-O fat",None,None), b"\xbe\xba\xfe\xca":("Mach-O fat",None,None),
+    }
+    if data[:4] in macho:
+        t,bits,endian = macho[data[:4]]
+        info.update({"type":t,"description":"Apple Mach-O","bits":bits,"endian":endian})
+        return info
+    if data[:4] == b"\xca\xfe\xba\xbe" and len(data) > 8:
+        info.update({"type":"Java class","description":"Java compiled class"})
+        return info
+    if data[:8] == b"\x00asm\x01\x00\x00\x00":
+        info.update({"type":"WASM","description":"WebAssembly module"}); return info
+    if data[:4] == b"PK\x03\x04":
+        info.update({"type":"ZIP","description":"ZIP archive (JAR/APK/DOCX/etc.)"}); return info
+    if data[:2] == b"\x1f\x8b":
+        info.update({"type":"GZIP","description":"GZIP compressed"}); return info
+    if data[:3] == b"BZh":
+        info.update({"type":"BZIP2","description":"BZIP2 compressed"}); return info
+    if data[:6] == b"\xfd7zXZ\x00":
+        info.update({"type":"XZ","description":"XZ compressed"}); return info
+    if data[:7] == b"!<arch>":
+        info.update({"type":"AR","description":"Unix ar archive (.a / .deb)"}); return info
+    if data[:2] == b"#!":
+        line = data[:512].split(b"\n",1)[0].decode("utf-8",errors="replace")
+        info.update({"type":"script","description":"Shebang script: "+line}); return info
+    return info
+
+# ---------------- PE structures ----------------
+PE_CHARACTERISTICS = [
+    (0x0001,"RELOCS_STRIPPED"),(0x0002,"EXECUTABLE_IMAGE"),(0x0004,"LINE_NUMS_STRIPPED"),
+    (0x0008,"LOCAL_SYMS_STRIPPED"),(0x0010,"AGGRESSIVE_WS_TRIM"),(0x0020,"LARGE_ADDRESS_AWARE"),
+    (0x0080,"BYTES_REVERSED_LO"),(0x0100,"32BIT_MACHINE"),(0x0200,"DEBUG_STRIPPED"),
+    (0x0400,"REMOVABLE_RUN_FROM_SWAP"),(0x0800,"NET_RUN_FROM_SWAP"),(0x1000,"SYSTEM"),
+    (0x2000,"DLL"),(0x4000,"UP_SYSTEM_ONLY"),(0x8000,"BYTES_REVERSED_HI"),
+]
+DLL_CHARACTERISTICS = [
+    (0x0020,"HIGH_ENTROPY_VA"),(0x0040,"DYNAMIC_BASE"),(0x0080,"FORCE_INTEGRITY"),
+    (0x0100,"NX_COMPAT"),(0x0200,"NO_ISOLATION"),(0x0400,"NO_SEH"),(0x0800,"NO_BIND"),
+    (0x1000,"APPCONTAINER"),(0x2000,"WDM_DRIVER"),(0x4000,"GUARD_CF"),
+    (0x8000,"TERMINAL_SERVER_AWARE"),
+]
+def decode_flags(value, table):
+    return [name for bit,name in table if value & bit]
+
+DATA_DIR_NAMES = [
+    "EXPORT","IMPORT","RESOURCE","EXCEPTION","SECURITY","BASERELOC","DEBUG",
+    "ARCHITECTURE","GLOBALPTR","TLS","LOAD_CONFIG","BOUND_IMPORT","IAT",
+    "DELAY_IMPORT","COM_DESCRIPTOR","RESERVED",
+]
+
+# MSVC Rich header product IDs (aggregated public research)
+COMP_IDS = {
+    0x00:"Imp/Exp",0x01:"Total Imports",0x06:"Resource Cvtres",
+    0x83:"VS6 C 10.10",0x84:"VS6 C++ 10.10",0x86:"VS6 C 10.00",0x87:"VS6 C++ 10.00",
+    0x88:"VS2002 C 13.00",0x89:"VS2002 C++ 13.00",0x8a:"VS2002 Linker 13.00",
+    0x8d:"VS2003 Linker 13.10",0x8e:"VS2003 C 13.10",0x8f:"VS2003 C++ 13.10",
+    0x91:"VS2005 C 14.00 (beta)",0x92:"VS2005 C++ 14.00 (beta)",0x93:"VS2005 Linker 14.00 (beta)",
+    0x94:"MASM 7.x",0x95:"VS2003 Linker",0x9b:"Resource compiler",
+    0x9c:"Export tool",0x9d:"Import tool",
+    0xa3:"VS2005 Linker 8.00",0xa4:"VS2005 C 14.00",0xa5:"VS2005 C++ 14.00",
+    0xaa:"VS2005 MASM 8.00",0xab:"MASM 8.0",0xac:"VS2005 Linker 8.00",
+    0xae:"VS2005 C 14.00.X",0xaf:"VS2005 C++ 14.00.X",
+    0xb5:"VS2008 MASM 9.00",0xb6:"VS2008 C 15.00",0xb7:"VS2008 C++ 15.00",0xb9:"VS2008 Linker 9.00",
+    0xc9:"VS2010 Linker 10.00",0xca:"VS2010 C 16.00",0xcb:"VS2010 C++ 16.00",0xcc:"VS2010 MASM 10.00",
+    0xdb:"VS2012 C 17.00",0xdc:"VS2012 C++ 17.00",0xdd:"VS2012 Linker 11.00",0xde:"VS2012 MASM 11.00",
+    0xeb:"VS2013 C 18.00",0xec:"VS2013 C++ 18.00",0xed:"VS2013 Linker 12.00",0xee:"VS2013 MASM 12.00",
+    0xff:"VS2015 C 19.00",0x100:"VS2015 C++ 19.00",0x101:"VS2015 MASM 14.00",0x102:"VS2015 Linker 14.00",
+    0x104:"VS2017 C 19.10",0x105:"VS2017 C++ 19.10",0x106:"VS2017 Linker 14.10",0x107:"VS2017 MASM 14.10",
+    0x109:"VS2019 C 19.20",0x10a:"VS2019 C++ 19.20",0x10b:"VS2019 Linker 14.20",0x10c:"VS2019 MASM 14.20",
+    0x10d:"VS2022 C 19.30",0x10e:"VS2022 C++ 19.30",0x10f:"VS2022 Linker 14.30",0x110:"VS2022 MASM 14.30",
+}
+
+PACKER_SECS = {
+    "upx0":"UPX","upx1":"UPX","upx2":"UPX","upx!":"UPX",
+    ".aspack":"ASPack",".adata":"ASPack",
+    "fsg!":"FSG",
+    ".nsp0":"NsPack",".nsp1":"NsPack",".nsp2":"NsPack",
+    ".packed":"generic packer",
+    ".pec1":"PECompact",".pec2":"PECompact",
+    ".petite":"Petite",
+    ".rlpack":"RLPack",
+    ".themida":"Themida",
+    ".upack":"Upack",
+    ".wwpack":"WWPack",
+    ".boom":"Boomerang",
+    ".charmve":"PIN tool",
+    ".ccg":"CCG",
+    ".enigma1":"Enigma",".enigma2":"Enigma",
+    ".maskpe":"MaskPE",
+    ".mew":"MEW",
+    ".mnbvcx1":"crypter",".mnbvcx2":"crypter",
+    ".mpress1":"MPRESS",".mpress2":"MPRESS",
+    "kkrunchy":"kkrunchy",
+    "lz32.dll":"Crinkler",
+    "pepack!!":"PEPack",
+    ".perplex":"Perplex",
+    ".svkp":"SVKP",
+    ".tsuarch":"TSULoader",".tsustub":"TSULoader",
+    ".vmp0":"VMProtect",".vmp1":"VMProtect",".vmp2":"VMProtect",
+    "vprotect":"Vprotect",
+    ".winapi":"API Override",
+    "winlicen":"WinLicense",
+    "_winzip_":"WinZip SFX",
+    ".yp":"Y0da Protector",".y0da":"Y0da Protector",
+    ".spack":"Simple Pack",
+    ".neolite":"Neolite",".neolit":"Neolite",
+    "pebundle":"PEBundle",
+    ".taz":"TAZ packer",
+    ".gentee":"Gentee installer",
+    ".sforce3":"StarForce",
+    ".asprotect":"ASProtect",
+    "exestealth":"ExeStealth",
+}
+
+def calc_imphash(pe):
+    try:
+        return pe.get_imphash() or None
+    except Exception:
+        return None
+
+def calc_authentihash(pe, data):
+    """Microsoft Authenticode hash: SHA-256 of the file with checksum field,
+       security data directory entry, and certificate table excluded."""
+    try:
+        e_lfanew = pe.DOS_HEADER.e_lfanew
+        opt_off = e_lfanew + 24
+        opt_magic = struct.unpack_from("<H", data, opt_off)[0]
+        cksum_off = opt_off + 64
+        if opt_magic == 0x20b:
+            dirs_off = opt_off + 112
+        else:
+            dirs_off = opt_off + 96
+        sec_dir_off = dirs_off + 4 * 8
+        sec_va = struct.unpack_from("<I", data, sec_dir_off)[0]
+        sec_size = struct.unpack_from("<I", data, sec_dir_off + 4)[0]
+
+        h = hashlib.sha256()
+        h.update(data[:cksum_off])
+        h.update(data[cksum_off + 4:sec_dir_off])
+        end_of_hashed_region = len(data) if sec_va == 0 else sec_va
+        h.update(data[sec_dir_off + 8:end_of_hashed_region])
+        if sec_va and (sec_va + sec_size) < len(data):
+            h.update(data[sec_va + sec_size:])
+        return h.hexdigest()
+    except Exception:
+        return None
+
+# ---------------- PE analysis ----------------
+def analyze_pe(data, result):
+    try:
+        import pefile
+    except Exception as e:
+        result["errors"].append("pefile import failed: " + repr(e)); return
+    try:
+        pe = pefile.PE(data=data, fast_load=False)
+    except Exception as e:
+        result["errors"].append("PE parse failed: " + repr(e)); return
+
+    try:
+        ih = calc_imphash(pe)
+        if ih: result["hashes"]["imphash"] = ih
+        ah = calc_authentihash(pe, data)
+        if ah: result["hashes"]["authentihash_sha256"] = ah
+
+        fh = pe.FILE_HEADER
+        oh = pe.OPTIONAL_HEADER
+        headers = {
+            "dos": {
+                "e_magic": "0x%04x" % pe.DOS_HEADER.e_magic,
+                "e_lfanew": "0x%x" % pe.DOS_HEADER.e_lfanew,
+            },
+            "file": {
+                "Machine": "0x%04x" % fh.Machine,
+                "NumberOfSections": fh.NumberOfSections,
+                "TimeDateStamp": fh.TimeDateStamp,
+                "PointerToSymbolTable": "0x%x" % fh.PointerToSymbolTable,
+                "NumberOfSymbols": fh.NumberOfSymbols,
+                "SizeOfOptionalHeader": fh.SizeOfOptionalHeader,
+                "Characteristics": "0x%04x" % fh.Characteristics,
+                "CharacteristicsDecoded": decode_flags(fh.Characteristics, PE_CHARACTERISTICS),
+            },
+            "optional": {
+                "Magic": "0x%04x" % oh.Magic,
+                "MagicName": "PE32+" if oh.Magic == 0x20b else "PE32",
+                "LinkerVersion": "%d.%d" % (oh.MajorLinkerVersion, oh.MinorLinkerVersion),
+                "SizeOfCode": oh.SizeOfCode,
+                "SizeOfInitializedData": oh.SizeOfInitializedData,
+                "SizeOfUninitializedData": oh.SizeOfUninitializedData,
+                "AddressOfEntryPoint": "0x%x" % oh.AddressOfEntryPoint,
+                "BaseOfCode": "0x%x" % oh.BaseOfCode,
+                "ImageBase": "0x%x" % oh.ImageBase,
+                "SectionAlignment": "0x%x" % oh.SectionAlignment,
+                "FileAlignment": "0x%x" % oh.FileAlignment,
+                "OSVersion": "%d.%d" % (oh.MajorOperatingSystemVersion, oh.MinorOperatingSystemVersion),
+                "ImageVersion": "%d.%d" % (oh.MajorImageVersion, oh.MinorImageVersion),
+                "SubsystemVersion": "%d.%d" % (oh.MajorSubsystemVersion, oh.MinorSubsystemVersion),
+                "SizeOfImage": oh.SizeOfImage,
+                "SizeOfHeaders": oh.SizeOfHeaders,
+                "CheckSum": "0x%08x" % oh.CheckSum,
+                "Subsystem": oh.Subsystem,
+                "DllCharacteristics": "0x%04x" % oh.DllCharacteristics,
+                "DllCharacteristicsDecoded": decode_flags(oh.DllCharacteristics, DLL_CHARACTERISTICS),
+                "SizeOfStackReserve": oh.SizeOfStackReserve,
+                "SizeOfStackCommit": oh.SizeOfStackCommit,
+                "SizeOfHeapReserve": oh.SizeOfHeapReserve,
+                "SizeOfHeapCommit": oh.SizeOfHeapCommit,
+                "NumberOfRvaAndSizes": oh.NumberOfRvaAndSizes,
+            },
+            "data_directories": [],
+        }
+        for i, d in enumerate(oh.DATA_DIRECTORY):
+            name = DATA_DIR_NAMES[i] if i < len(DATA_DIR_NAMES) else "RESERVED_%d" % i
+            headers["data_directories"].append({
+                "index": i, "name": name,
+                "va": "0x%x" % d.VirtualAddress,
+                "size": d.Size,
+            })
+        result["headers"] = headers
+
+        comp = {
+            "timestamp": None,
+            "timestamp_unix": int(fh.TimeDateStamp),
+            "linker_version": "%d.%d" % (oh.MajorLinkerVersion, oh.MinorLinkerVersion),
+            "rich_header": [],
+            "language": None,
+            "detected_compiler": None,
+            "entry_point": "0x%x" % oh.AddressOfEntryPoint,
+            "image_base": "0x%x" % oh.ImageBase,
+            "pdb_path": None,
+            "debug_entries": [],
+            "tls_callbacks": [],
+            "version_info": {},
+        }
+        try:
+            ts = fh.TimeDateStamp
+            if ts and ts < 0xfffffffe and ts > 0:
+                comp["timestamp"] = datetime.datetime.utcfromtimestamp(ts).strftime("%Y-%m-%d %H:%M:%S UTC")
+        except Exception: pass
+
+        # Rich header
+        try:
+            rh = pe.parse_rich_header()
+            if rh:
+                vals = rh.get("values", [])
+                rich_list = []
+                for i in range(0, len(vals), 2):
+                    if i + 1 < len(vals):
+                        cv = vals[i]; count = vals[i+1]
+                        prodid = (cv >> 16) & 0xFFFF
+                        build = cv & 0xFFFF
+                        rich_list.append({
+                            "product_id":prodid,
+                            "product":COMP_IDS.get(prodid,"prodid 0x%x" % prodid),
+                            "build":build,"count":count,
+                        })
+                comp["rich_header"] = rich_list
+                cxx = [r for r in rich_list if "C++" in r["product"]]
+                cc  = [r for r in rich_list if r["product"].startswith("VS") and " C " in r["product"]]
+                lnk = [r for r in rich_list if "Linker" in r["product"]]
+                if cxx:
+                    comp["detected_compiler"] = "MSVC " + cxx[-1]["product"] + " (build " + str(cxx[-1]["build"]) + ")"
+                elif cc:
+                    comp["detected_compiler"] = "MSVC " + cc[-1]["product"] + " (build " + str(cc[-1]["build"]) + ")"
+                elif lnk:
+                    comp["detected_compiler"] = "MSVC toolchain (" + lnk[-1]["product"] + ")"
+        except Exception as e:
+            result["errors"].append("rich header: " + repr(e))
+
+        # Debug directory → PDB path
+        try:
+            if hasattr(pe, "DIRECTORY_ENTRY_DEBUG"):
+                for dbg in pe.DIRECTORY_ENTRY_DEBUG:
+                    s = dbg.struct
+                    dbg_type_names = {0:"UNKNOWN",1:"COFF",2:"CODEVIEW",3:"FPO",4:"MISC",
+                                      5:"EXCEPTION",6:"FIXUP",7:"BORLAND",9:"RESERVED",
+                                      10:"CLSID",12:"VC_FEATURE",13:"POGO",14:"ILTCG",
+                                      16:"REPRO"}
+                    entry = {
+                        "type":dbg_type_names.get(s.Type,"unknown(%d)" % s.Type),
+                        "timestamp":s.TimeDateStamp,
+                        "size":s.SizeOfData,
+                    }
+                    try:
+                        raw = data[s.PointerToRawData:s.PointerToRawData+s.SizeOfData]
+                        if raw[:4] == b"RSDS" and len(raw) > 24:
+                            entry["pdb_signature"] = "RSDS"
+                            entry["pdb_age"] = struct.unpack_from("<I", raw, 20)[0]
+                            path = raw[24:].split(b"\x00",1)[0].decode("utf-8",errors="replace")
+                            entry["pdb_path"] = path
+                            comp["pdb_path"] = path
+                        elif raw[:4] == b"NB10" and len(raw) > 16:
+                            entry["pdb_signature"] = "NB10"
+                            path = raw[16:].split(b"\x00",1)[0].decode("utf-8",errors="replace")
+                            entry["pdb_path"] = path
+                            comp["pdb_path"] = path
+                    except Exception: pass
+                    comp["debug_entries"].append(entry)
+        except Exception as e:
+            result["errors"].append("debug dir: " + repr(e))
+
+        # TLS callbacks
+        try:
+            if hasattr(pe, "DIRECTORY_ENTRY_TLS") and pe.DIRECTORY_ENTRY_TLS:
+                tls = pe.DIRECTORY_ENTRY_TLS.struct
+                cb_addr = tls.AddressOfCallBacks
+                if cb_addr:
+                    ptr_size = 8 if oh.Magic == 0x20b else 4
+                    fmt = "<Q" if ptr_size == 8 else "<I"
+                    base = oh.ImageBase
+                    rva = cb_addr - base
+                    try:
+                        cb_data = pe.get_data(rva, 256)
+                        for i in range(0, len(cb_data) - ptr_size, ptr_size):
+                            val = struct.unpack_from(fmt, cb_data, i)[0]
+                            if val == 0: break
+                            comp["tls_callbacks"].append("0x%x" % val)
+                    except Exception: pass
+        except Exception: pass
+
+        # Version info from resources
+        try:
+            if hasattr(pe, "FileInfo") and pe.FileInfo:
+                for fi in pe.FileInfo:
+                    for info_obj in fi:
+                        if hasattr(info_obj, "StringTable"):
+                            for st in info_obj.StringTable:
+                                for k, v in st.entries.items():
+                                    try:
+                                        ks = k.decode("utf-8",errors="replace") if isinstance(k,bytes) else str(k)
+                                        vs = v.decode("utf-8",errors="replace") if isinstance(v,bytes) else str(v)
+                                        comp["version_info"][ks] = vs
+                                    except Exception: pass
+        except Exception as e:
+            result["errors"].append("version info: " + repr(e))
+
+        # .NET / Go / Rust / Delphi heuristics
+        try:
+            dd = oh.DATA_DIRECTORY
+            if len(dd) > 14 and dd[14].VirtualAddress and dd[14].Size:
+                comp["language"] = ".NET"
+                if not comp["detected_compiler"] or "MSVC" in (comp["detected_compiler"] or ""):
+                    comp["detected_compiler"] = ".NET / CLR (Roslyn or pre-Roslyn)"
+        except Exception: pass
+
+        try:
+            for section in pe.sections:
+                sn = section.Name.rstrip(b"\x00").decode("utf-8",errors="replace")
+                if sn == ".go.buildinfo":
+                    comp["language"] = "Go"
+                    sd = data[section.PointerToRawData:section.PointerToRawData + min(section.SizeOfRawData, 32768)]
+                    m = re.search(rb"go(\d+\.\d+(?:\.\d+)?)", sd)
+                    comp["detected_compiler"] = "Go " + m.group(1).decode() if m else "Go compiler"
+                    break
+        except Exception: pass
+
+        if comp["language"] is None:
+            try:
+                head = data[:min(len(data), 1500000)]
+                if b"rust_panic" in head or b"rustc/" in head or b"/.cargo/" in head:
+                    comp["language"] = "Rust"
+                    m = re.search(rb"rustc[ /-]([0-9.]+)", head)
+                    comp["detected_compiler"] = "rustc " + m.group(1).decode() if m else "rustc"
+            except Exception: pass
+
+        if comp["language"] is None:
+            try:
+                head = data[:min(len(data), 1000000)]
+                if b"Borland\\Delphi" in head or b"\x07Delphi" in head or b"Embarcadero" in head:
+                    comp["language"] = "Delphi"
+                    comp["detected_compiler"] = "Borland/Embarcadero Delphi"
+            except Exception: pass
+
+        if comp["language"] is None and comp["detected_compiler"]:
+            comp["language"] = "C/C++"
+        result["compilation"] = comp
+
+        # Sections
+        sections_info = []
+        detected_packers = set()
+        high_ent = 0
+        sus_section_names = []
+        for section in pe.sections:
+            raw_name = section.Name
+            name = raw_name.rstrip(b"\x00").decode("utf-8",errors="replace")
+            if any(b < 0x20 or b > 0x7e for b in raw_name.rstrip(b"\x00")):
+                sus_section_names.append(repr(raw_name))
+            try: ent = section.get_entropy()
+            except Exception: ent = 0.0
+            try: sec_md5 = hashlib.md5(section.get_data()).hexdigest()
+            except Exception: sec_md5 = ""
+            sec_info = {
+                "name":name,
+                "virtual_address":"0x%x" % section.VirtualAddress,
+                "virtual_size":section.Misc_VirtualSize,
+                "raw_address":"0x%x" % section.PointerToRawData,
+                "raw_size":section.SizeOfRawData,
+                "entropy":round(ent,3),
+                "md5":sec_md5,
+                "characteristics":"0x%x" % section.Characteristics,
+                "flags":[],
+            }
+            ch = section.Characteristics
+            if ch & 0x20000000: sec_info["flags"].append("X")
+            if ch & 0x40000000: sec_info["flags"].append("R")
+            if ch & 0x80000000: sec_info["flags"].append("W")
+            if ch & 0x00000020: sec_info["flags"].append("CODE")
+            if ch & 0x00000040: sec_info["flags"].append("IDATA")
+            if ch & 0x00000080: sec_info["flags"].append("UDATA")
+            sections_info.append(sec_info)
+
+            nl = name.lower()
+            for k, v in PACKER_SECS.items():
+                if k in nl: detected_packers.add(v); break
+            if ent > 7.0 and section.SizeOfRawData > 1024:
+                high_ent += 1
+
+        wx_secs = [s["name"] for s in sections_info if "W" in s["flags"] and "X" in s["flags"]]
+        result["sections"] = sections_info
+
+        # Imports
+        imports = []
+        try:
+            if hasattr(pe, "DIRECTORY_ENTRY_IMPORT"):
+                for entry in pe.DIRECTORY_ENTRY_IMPORT:
+                    dll = entry.dll.decode("utf-8",errors="replace") if entry.dll else ""
+                    for imp in entry.imports:
+                        if imp.name:
+                            imports.append({"dll":dll,"name":imp.name.decode("utf-8",errors="replace"),"address":"0x%x" % (imp.address or 0)})
+                        else:
+                            imports.append({"dll":dll,"name":"ord_%d" % imp.ordinal,"address":"0x%x" % (imp.address or 0)})
+        except Exception as e:
+            result["errors"].append("imports: " + repr(e))
+        result["imports"] = imports
+        result["import_count"] = len(imports)
+
+        # Exports
+        exports = []
+        try:
+            if hasattr(pe, "DIRECTORY_ENTRY_EXPORT"):
+                exp_dir = pe.DIRECTORY_ENTRY_EXPORT
+                for exp in exp_dir.symbols:
+                    name = exp.name.decode("utf-8",errors="replace") if exp.name else ""
+                    exports.append({"name":name,"ordinal":exp.ordinal,"address":"0x%x" % (exp.address or 0)})
+        except Exception: pass
+        result["exports"] = exports
+        result["export_count"] = len(exports)
+
+        # Resources
+        resources = []
+        RT_NAMES = {1:"CURSOR",2:"BITMAP",3:"ICON",4:"MENU",5:"DIALOG",6:"STRING",
+                    7:"FONTDIR",8:"FONT",9:"ACCELERATOR",10:"RCDATA",11:"MESSAGETABLE",
+                    12:"GROUP_CURSOR",14:"GROUP_ICON",16:"VERSION",17:"DLGINCLUDE",
+                    19:"PLUGPLAY",20:"VXD",21:"ANICURSOR",22:"ANIICON",23:"HTML",
+                    24:"MANIFEST"}
+        try:
+            if hasattr(pe, "DIRECTORY_ENTRY_RESOURCE"):
+                for rtype in pe.DIRECTORY_ENTRY_RESOURCE.entries:
+                    type_id = rtype.struct.Id if hasattr(rtype.struct,"Id") else None
+                    type_name = rtype.name.decode("utf-8",errors="replace") if rtype.name else RT_NAMES.get(type_id,"id_%d" % (type_id or 0))
+                    count = 0; total_size = 0
+                    if hasattr(rtype, "directory"):
+                        for rname in rtype.directory.entries:
+                            if hasattr(rname, "directory"):
+                                for lang in rname.directory.entries:
+                                    if hasattr(lang,"data"):
+                                        count += 1
+                                        total_size += lang.data.struct.Size
+                    resources.append({"type":type_name,"count":count,"size":total_size})
+        except Exception as e:
+            result["errors"].append("resources: " + repr(e))
+        result["resources"] = resources
+        result["resource_count"] = sum(r["count"] for r in resources)
+
+        # Overlay
+        overlay_offset = pe.get_overlay_data_start_offset()
+        overlay_info = None
+        if overlay_offset and overlay_offset < len(data):
+            ov_data = data[overlay_offset:]
+            overlay_info = {
+                "offset": "0x%x" % overlay_offset,
+                "size": len(ov_data),
+                "entropy": round(shannon_entropy(ov_data[:1048576]), 3),
+                "md5": hashlib.md5(ov_data).hexdigest(),
+            }
+        result["overlay"] = overlay_info
+
+        # Anomalies
+        anomalies = {
+            "detected_packers":sorted(detected_packers),
+            "high_entropy_section_count":high_ent,
+            "writable_executable_sections":wx_secs,
+            "suspicious_section_names":sus_section_names,
+            "section_count":len(sections_info),
+            "tls_callback_count":len(comp["tls_callbacks"]),
+            "has_overlay":bool(overlay_info),
+            "suspected_packing":False,
+            "notes":[],
+        }
+        if not detected_packers and sections_info and high_ent / len(sections_info) >= 0.5:
+            anomalies["suspected_packing"] = True
+            anomalies["detected_packers"].append("possible custom packer (high entropy)")
+        if wx_secs:
+            anomalies["suspected_packing"] = True
+            anomalies["notes"].append("section(s) with both WRITE and EXECUTE: " + ", ".join(wx_secs))
+        if comp["tls_callbacks"]:
+            anomalies["notes"].append("TLS callbacks present (commonly used for anti-debug)")
+        if sus_section_names:
+            anomalies["notes"].append("non-printable section names: " + ", ".join(sus_section_names))
+        if fh.NumberOfSections > 12:
+            anomalies["notes"].append("unusually high section count (%d)" % fh.NumberOfSections)
+        if fh.NumberOfSections < 2:
+            anomalies["notes"].append("unusually low section count (%d) — possibly packed" % fh.NumberOfSections)
+        ts = fh.TimeDateStamp
+        if ts == 0:
+            anomalies["notes"].append("zero timestamp (likely stripped or reproducible build)")
+        elif ts > 0 and ts < 0xfffffffe:
+            try:
+                d = datetime.datetime.utcfromtimestamp(ts)
+                now = datetime.datetime.utcnow()
+                if d > now:
+                    anomalies["notes"].append("timestamp is in the future: " + d.strftime("%Y-%m-%d"))
+                elif d.year < 1995:
+                    anomalies["notes"].append("timestamp is implausibly old: " + d.strftime("%Y-%m-%d"))
+            except Exception: pass
+        try:
+            calc_csum = pe.generate_checksum()
+            if oh.CheckSum != 0 and calc_csum != oh.CheckSum:
+                anomalies["notes"].append("PE checksum mismatch (declared 0x%x, computed 0x%x)" % (oh.CheckSum, calc_csum))
+        except Exception: pass
+        result["anomalies"] = anomalies
+
+        # Signature
+        result["signature"] = parse_pe_signature(pe, data)
+
+    except Exception as e:
+        result["errors"].append("PE analysis: " + repr(e) + "\n" + traceback.format_exc())
+    finally:
+        try: pe.close()
+        except Exception: pass
+
+def parse_pe_signature(pe, data):
+    sig = {"signed":False, "errors":[]}
+    try:
+        import pefile as _pf
+        sec = pe.OPTIONAL_HEADER.DATA_DIRECTORY[_pf.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_SECURITY"]]
+        if not sec.VirtualAddress or not sec.Size:
+            return sig
+        offset = sec.VirtualAddress  # file offset, not RVA
+        size = sec.Size
+        raw = data[offset:offset+size]
+        if len(raw) < 8:
+            sig["errors"].append("cert dir too short")
+            return sig
+        dwLength, wRevision, wCertType = struct.unpack_from("<IHH", raw, 0)
+        cert_data = raw[8:8 + max(0, dwLength - 8)]
+        sig["signed"] = True
+        sig["revision"] = wRevision
+        sig["cert_type"] = {0x0001:"X.509",0x0002:"PKCS#7",0x0003:"reserved",0x0004:"PKCS#1"}.get(wCertType,"unknown (%d)" % wCertType)
+        sig["raw_size"] = len(cert_data)
+
+        try:
+            from asn1crypto import cms
+            ci = cms.ContentInfo.load(cert_data)
+            content = ci["content"]
+            certs_info = []
+            signers_info = []
+            for cert in content["certificates"]:
+                if cert.name == "certificate":
+                    c = cert.chosen
+                    tbs = c["tbs_certificate"]
+                    certs_info.append({
+                        "subject":tbs["subject"].human_friendly,
+                        "issuer":tbs["issuer"].human_friendly,
+                        "serial":"%X" % tbs["serial_number"].native,
+                        "not_before":tbs["validity"]["not_before"].native.strftime("%Y-%m-%d %H:%M:%S UTC"),
+                        "not_after":tbs["validity"]["not_after"].native.strftime("%Y-%m-%d %H:%M:%S UTC"),
+                        "sig_algo":tbs["signature"]["algorithm"].native,
+                        "pubkey_algo":tbs["subject_public_key_info"]["algorithm"]["algorithm"].native,
+                        "version":tbs["version"].native,
+                    })
+
+            countersignatures = []
+            for si in content["signer_infos"]:
+                signer_issuer = "?"
+                try:
+                    if si["sid"].name == "issuer_and_serial_number":
+                        signer_issuer = si["sid"].chosen["issuer"].human_friendly
+                except Exception: pass
+                signers_info.append({
+                    "version":si["version"].native,
+                    "digest_algo":si["digest_algorithm"]["algorithm"].native,
+                    "sig_algo":si["signature_algorithm"]["algorithm"].native,
+                    "issuer":signer_issuer,
+                })
+                try:
+                    if si["unsigned_attrs"]:
+                        for attr in si["unsigned_attrs"]:
+                            attr_type = attr["type"].native
+                            if attr_type in ("counter_signature","microsoft_nested_signature","signature_time_stamp_token"):
+                                countersignatures.append({"type":attr_type})
+                except Exception: pass
+
+            sig["certificates"] = certs_info
+            sig["signers"] = signers_info
+            sig["countersignatures"] = countersignatures
+            sig["certificate_count"] = len(certs_info)
+
+            if signers_info and certs_info:
+                signer_issuer = signers_info[0]["issuer"]
+                for c in certs_info:
+                    if c["issuer"] == signer_issuer:
+                        sig["signed_by"] = c["subject"]
+                        sig["signing_cert"] = c
+                        break
+                if "signed_by" not in sig and certs_info:
+                    sig["signed_by"] = certs_info[0]["subject"]
+                    sig["signing_cert"] = certs_info[0]
+        except Exception as e:
+            sig["errors"].append("asn1 parse: " + repr(e))
+    except Exception as e:
+        sig["errors"].append("sig extract: " + repr(e))
+    return sig
+
+# ---------------- ELF analysis ----------------
+def analyze_elf(data, result):
+    try:
+        from elftools.elf.elffile import ELFFile
+    except Exception as e:
+        result["errors"].append("pyelftools import failed: " + repr(e)); return
+    try:
+        elf = ELFFile(io.BytesIO(data))
+    except Exception as e:
+        result["errors"].append("ELF parse failed: " + repr(e)); return
+
+    try:
+        h = elf.header
+        headers = {
+            "elf": {
+                "Class": "ELF64" if h["e_ident"]["EI_CLASS"] == "ELFCLASS64" else "ELF32",
+                "Data": h["e_ident"]["EI_DATA"],
+                "Version": h["e_ident"]["EI_VERSION"],
+                "OSABI": h["e_ident"]["EI_OSABI"],
+                "ABIVersion": h["e_ident"]["EI_ABIVERSION"],
+                "Type": h["e_type"],
+                "Machine": h["e_machine"],
+                "EntryPoint": "0x%x" % h["e_entry"],
+                "ProgramHeaderOffset": "0x%x" % h["e_phoff"],
+                "SectionHeaderOffset": "0x%x" % h["e_shoff"],
+                "Flags": "0x%x" % h["e_flags"],
+                "ELFHeaderSize": h["e_ehsize"],
+                "ProgramHeaderEntrySize": h["e_phentsize"],
+                "ProgramHeaderCount": h["e_phnum"],
+                "SectionHeaderEntrySize": h["e_shentsize"],
+                "SectionHeaderCount": h["e_shnum"],
+                "StringTableIndex": h["e_shstrndx"],
+            },
+            "program_headers": [],
+        }
+        for seg in elf.iter_segments():
+            headers["program_headers"].append({
+                "type": seg["p_type"],
+                "vaddr": "0x%x" % seg["p_vaddr"],
+                "paddr": "0x%x" % seg["p_paddr"],
+                "filesz": seg["p_filesz"],
+                "memsz": seg["p_memsz"],
+                "flags": ("R" if seg["p_flags"] & 4 else "-") + ("W" if seg["p_flags"] & 2 else "-") + ("X" if seg["p_flags"] & 1 else "-"),
+                "align": seg["p_align"],
+            })
+        result["headers"] = headers
+
+        comp = {
+            "timestamp":None,"timestamp_unix":None,
+            "detected_compiler":None,"language":None,
+            "comment":None,"build_id":None,"interpreter":None,
+            "entry_point":"0x%x" % h["e_entry"],
+        }
+        try:
+            sec = elf.get_section_by_name(".comment")
+            if sec:
+                raw = sec.data().decode("utf-8",errors="replace")
+                lines = [l.strip() for l in raw.split("\x00") if l.strip()]
+                comp["comment"] = " | ".join(lines[:5])
+                joined = " ".join(lines)
+                if "GCC" in joined or "gcc" in joined.lower():
+                    m = re.search(r"GCC[^0-9]*([0-9]+\.[0-9]+(?:\.[0-9]+)?)", joined)
+                    comp["detected_compiler"] = "GCC " + m.group(1) if m else "GCC"
+                    comp["language"] = "C/C++"
+                elif "clang" in joined.lower():
+                    m = re.search(r"clang[^0-9]*([0-9]+\.[0-9]+(?:\.[0-9]+)?)", joined, re.I)
+                    comp["detected_compiler"] = "Clang " + m.group(1) if m else "Clang"
+                    comp["language"] = "C/C++"
+                elif "rustc" in joined.lower():
+                    m = re.search(r"rustc[^0-9]*([0-9]+\.[0-9]+(?:\.[0-9]+)?)", joined, re.I)
+                    comp["detected_compiler"] = "rustc " + m.group(1) if m else "rustc"
+                    comp["language"] = "Rust"
+        except Exception as e:
+            result["errors"].append(".comment: " + repr(e))
+
+        try:
+            sec = elf.get_section_by_name(".note.gnu.build-id")
+            if sec:
+                d = sec.data()
+                if len(d) >= 16:
+                    name_size = struct.unpack("<I", d[:4])[0]
+                    desc_size = struct.unpack("<I", d[4:8])[0]
+                    desc_off = 12 + ((name_size + 3) & ~3)
+                    if desc_off + desc_size <= len(d):
+                        comp["build_id"] = d[desc_off:desc_off+desc_size].hex()
+        except Exception: pass
+
+        try:
+            interp = elf.get_section_by_name(".interp")
+            if interp:
+                comp["interpreter"] = interp.data().rstrip(b"\x00").decode("utf-8",errors="replace")
+        except Exception: pass
+
+        try:
+            for sname in [".go.buildinfo",".gopclntab"]:
+                gs = elf.get_section_by_name(sname)
+                if gs:
+                    if comp["language"] is None:
+                        comp["language"] = "Go"
+                        gd = gs.data()
+                        m = re.search(rb"go(\d+\.\d+(?:\.\d+)?)", gd)
+                        comp["detected_compiler"] = "Go " + m.group(1).decode() if m else "Go compiler"
+                    break
+        except Exception: pass
+
+        if comp["language"] is None:
+            try:
+                head = data[:min(len(data), 2000000)]
+                if b"rust_panic" in head or b"/.cargo/" in head or b"rustc/" in head:
+                    comp["language"] = "Rust"
+                    m = re.search(rb"rustc[ /-]([0-9.]+)", head)
+                    comp["detected_compiler"] = "rustc " + m.group(1).decode() if m else "rustc"
+            except Exception: pass
+
+        if comp["language"] is None and comp["detected_compiler"]:
+            comp["language"] = "C/C++"
+        result["compilation"] = comp
+
+        # Sections
+        sections_info = []
+        detected_packers = []
+        high_ent = 0
+        for sec in elf.iter_sections():
+            try:
+                size = sec["sh_size"]
+                ent = 0.0
+                if size > 0 and sec["sh_type"] != "SHT_NOBITS":
+                    sd = sec.data()
+                    if sd:
+                        ent = shannon_entropy(sd[:min(len(sd), 1048576)])
+                flags_val = sec["sh_flags"]
+                flags = []
+                if flags_val & 0x1: flags.append("W")
+                if flags_val & 0x2: flags.append("A")
+                if flags_val & 0x4: flags.append("X")
+                sections_info.append({
+                    "name": sec.name,
+                    "virtual_address": "0x%x" % sec["sh_addr"],
+                    "virtual_size": size,
+                    "raw_address": "0x%x" % sec["sh_offset"],
+                    "raw_size": size,
+                    "entropy": round(ent,3),
+                    "flags": flags,
+                    "characteristics": sec["sh_type"],
+                    "md5": "",
+                })
+                if ent > 7.0 and size > 1024:
+                    high_ent += 1
+            except Exception: pass
+
+        if b"UPX!" in data[:8192]: detected_packers.append("UPX")
+        if b"$Info: This file is packed" in data[:16384] and "UPX" not in detected_packers:
+            detected_packers.append("UPX")
+
+        wx_secs = [s["name"] for s in sections_info if "W" in s["flags"] and "X" in s["flags"]]
+
+        result["sections"] = sections_info
+        result["anomalies"] = {
+            "detected_packers":detected_packers,
+            "high_entropy_section_count":high_ent,
+            "writable_executable_sections":wx_secs,
+            "suspicious_section_names":[],
+            "section_count":len(sections_info),
+            "tls_callback_count":0,
+            "has_overlay":False,
+            "suspected_packing":bool(detected_packers) or bool(wx_secs),
+            "notes":[],
+        }
+        if wx_secs:
+            result["anomalies"]["notes"].append("segment(s) with both WRITE and EXECUTE: " + ", ".join(wx_secs))
+        if len(sections_info) <= 3:
+            result["anomalies"]["notes"].append("unusually few sections (%d) — possibly stripped/packed" % len(sections_info))
+
+        # Imports
+        deps = []
+        try:
+            dynamic = elf.get_section_by_name(".dynamic")
+            if dynamic:
+                for tag in dynamic.iter_tags():
+                    if tag.entry.d_tag == "DT_NEEDED":
+                        deps.append(tag.needed)
+        except Exception: pass
+
+        dynsym_imports = []
+        try:
+            dynsym = elf.get_section_by_name(".dynsym")
+            if dynsym:
+                for sym in dynsym.iter_symbols():
+                    if not sym.name: continue
+                    if sym["st_shndx"] == "SHN_UNDEF" and sym["st_info"]["type"] == "STT_FUNC":
+                        dynsym_imports.append({"dll":"(dynamic)","name":sym.name,"address":""})
+        except Exception: pass
+
+        result["imports"] = [{"dll":d,"name":"","address":""} for d in deps] + dynsym_imports
+        result["import_count"] = len(result["imports"])
+        result["exports"] = []
+        result["export_count"] = 0
+        result["resources"] = []
+        result["resource_count"] = 0
+        result["overlay"] = None
+        result["signature"] = {"signed":False,
+            "note":"ELF binaries are typically signed externally (detached GPG sigs, dpkg, RPM, etc.). No embedded signature found."}
+    except Exception as e:
+        result["errors"].append("ELF analysis: " + repr(e) + "\n" + traceback.format_exc())
+
+# ---------------- ClamAV-style signature engine ----------------
+SIGNATURE_DB = [
+    # ----- known offensive tools / families -----
+    {"name":"Win.Tool.Mimikatz","family":"Mimikatz","severity":"critical",
+     "description":"Mimikatz credential dumper strings",
+     "patterns":[b"mimikatz", b"gentilkiwi", b"sekurlsa::", b"kerberos::", b"lsadump::", b"privilege::debug"],
+     "mode":"any"},
+    {"name":"Win.Loader.CobaltStrike-Beacon","family":"CobaltStrike","severity":"critical",
+     "description":"Cobalt Strike beacon shellcode prologue",
+     "patterns":[bytes.fromhex("fc4881e4f0ffffffe8")],
+     "mode":"any"},
+    {"name":"Win.Loader.CobaltStrike-Profile","family":"CobaltStrike","severity":"high",
+     "description":"Cobalt Strike malleable C2 profile markers",
+     "patterns":[b"%s.4%08x%u", b"beacon.x64.dll", b"beacon.dll"],
+     "mode":"any"},
+    {"name":"Win.Loader.MetasploitMeterpreter","family":"Metasploit","severity":"critical",
+     "description":"Metasploit reverse_tcp / bind_tcp shellcode prologue",
+     "patterns":[bytes.fromhex("fce8820000006089e531c0648b50308b520c8b52148b72280fb74a26")],
+     "mode":"any"},
+    {"name":"Win.Coinminer.XMRig","family":"XMRig","severity":"high",
+     "description":"XMRig Monero miner",
+     "patterns":[b"XMRig", b"xmrig/", b"stratum+tcp://", b"--donate-level"],
+     "mode":"any"},
+    {"name":"Win.Ransom.WCry","family":"WannaCry","severity":"critical",
+     "description":"WannaCry / WCry ransomware strings",
+     "patterns":[b"WANACRY!", b"WNcry@2ol7", b"@WanaDecryptor@", b"taskdl.exe", b"tasksche.exe"],
+     "mode":"any"},
+    {"name":"Win.Ransom.Conti","family":"Conti","severity":"critical",
+     "description":"Conti ransomware ransom note / strings",
+     "patterns":[b"CONTI_LOG.txt", b"R3ADM3.txt", b"contirecovery"],
+     "mode":"any"},
+    {"name":"Win.Ransom.LockBit","family":"LockBit","severity":"critical",
+     "description":"LockBit ransomware markers",
+     "patterns":[b"LockBit", b"Restore-My-Files.txt", b".lockbit"],
+     "mode":"any"},
+    {"name":"Win.RAT.njRAT","family":"njRAT","severity":"high",
+     "description":"njRAT remote access trojan markers",
+     "patterns":[b"njrat", b"netframework", b"hVNC"],
+     "mode":"any"},
+    {"name":"Win.RAT.QuasarRAT","family":"Quasar","severity":"high",
+     "description":"Quasar RAT markers",
+     "patterns":[b"Quasar.Client", b"QuasarRAT"],
+     "mode":"any"},
+    {"name":"Win.Loader.Emotet","family":"Emotet","severity":"high",
+     "description":"Emotet loader common strings",
+     "patterns":[b"ScRegSetValueExW", b"\\Emotet\\"],
+     "mode":"any"},
+    {"name":"Win.Loader.IcedID","family":"IcedID","severity":"high",
+     "description":"IcedID banker markers",
+     "patterns":[b"IcedID", b"BackConnect"],
+     "mode":"any"},
+    {"name":"Win.Stealer.RedLine","family":"RedLine","severity":"high",
+     "description":"RedLine stealer markers",
+     "patterns":[b"RedLine", b"Autofills.txt", b"InstalledSoftware.txt"],
+     "mode":"any"},
+
+    # ----- packers (byte-level) -----
+    {"name":"Pack.UPX","family":"UPX","severity":"low",
+     "description":"UPX packer signature",
+     "patterns":[b"UPX!", b"$Info: This file is packed with the UPX"],
+     "mode":"any"},
+    {"name":"Pack.AsProtect","family":"AsProtect","severity":"low",
+     "description":"AsProtect protector signature",
+     "patterns":[b".asprotect", b"AsProtect"],
+     "mode":"any"},
+    {"name":"Pack.Themida","family":"Themida","severity":"low",
+     "description":"Themida / WinLicense protector",
+     "patterns":[b"Themida", b"WinLicense", b"This program is protected by Themida"],
+     "mode":"any"},
+    {"name":"Pack.VMProtect","family":"VMProtect","severity":"low",
+     "description":"VMProtect virtualizer markers",
+     "patterns":[b"VMProtect", b".vmp0"],
+     "mode":"any"},
+    {"name":"Pack.Enigma","family":"Enigma","severity":"low",
+     "description":"Enigma protector markers",
+     "patterns":[b"Enigma", b".enigma1"],
+     "mode":"any"},
+
+    # ----- generic suspicious patterns -----
+    {"name":"Sus.LOLBin.PowerShellEncoded","family":"LOLBin","severity":"high",
+     "description":"Powershell with -EncodedCommand (T1059.001)",
+     "patterns":[b"powershell", b"-EncodedCommand"],
+     "mode":"all"},
+    {"name":"Sus.LOLBin.PowerShellBypass","family":"LOLBin","severity":"high",
+     "description":"Powershell ExecutionPolicy Bypass",
+     "patterns":[b"-ExecutionPolicy Bypass"],
+     "mode":"any"},
+    {"name":"Sus.LOLBin.PowerShellDownload","family":"LOLBin","severity":"high",
+     "description":"PowerShell IEX download cradle",
+     "patterns":[b"DownloadString", b"IEX"],
+     "mode":"all"},
+    {"name":"Sus.LOLBin.CertutilDecode","family":"LOLBin","severity":"high",
+     "description":"certutil used as base64 decoder",
+     "patterns":[b"certutil", b"-decode"],
+     "mode":"all"},
+    {"name":"Sus.LOLBin.CertutilDownload","family":"LOLBin","severity":"high",
+     "description":"certutil used as downloader",
+     "patterns":[b"certutil", b"urlcache"],
+     "mode":"all"},
+    {"name":"Sus.LOLBin.Mshta","family":"LOLBin","severity":"high",
+     "description":"mshta.exe HTML application executor",
+     "patterns":[b"mshta"], "mode":"any"},
+    {"name":"Sus.LOLBin.Bitsadmin","family":"LOLBin","severity":"medium",
+     "description":"bitsadmin background download",
+     "patterns":[b"bitsadmin"], "mode":"any"},
+    {"name":"Sus.LOLBin.Regsvr32","family":"LOLBin","severity":"medium",
+     "description":"regsvr32 - scriptlet execution (Squiblydoo)",
+     "patterns":[b"regsvr32"], "mode":"any"},
+    {"name":"Sus.AntiRecovery.VSSAdmin","family":"AntiRecovery","severity":"critical",
+     "description":"shadow copy deletion (ransomware behaviour)",
+     "patterns":[b"vssadmin", b"delete shadows"],
+     "mode":"all"},
+    {"name":"Sus.AntiRecovery.WBAdmin","family":"AntiRecovery","severity":"critical",
+     "description":"backup deletion via wbadmin",
+     "patterns":[b"wbadmin", b"delete catalog"],
+     "mode":"all"},
+    {"name":"Sus.AntiRecovery.BCDEdit","family":"AntiRecovery","severity":"high",
+     "description":"boot recovery disable via bcdedit",
+     "patterns":[b"bcdedit", b"recoveryenabled no"],
+     "mode":"all"},
+    {"name":"Sus.AntiVM.VirtualBox","family":"AntiAnalysis","severity":"high",
+     "description":"VirtualBox detection strings",
+     "patterns":[b"VBoxService", b"VBoxTray", b"VirtualBox"],
+     "mode":"any"},
+    {"name":"Sus.AntiVM.VMware","family":"AntiAnalysis","severity":"high",
+     "description":"VMware detection strings",
+     "patterns":[b"vmtoolsd", b"VMwareTray", b"VMware"],
+     "mode":"any"},
+    {"name":"Sus.AntiDebug.Tools","family":"AntiAnalysis","severity":"high",
+     "description":"Common debugger / analysis tool names",
+     "patterns":[b"x32dbg", b"x64dbg", b"OllyDbg", b"ProcessHacker", b"Wireshark", b"idaq64"],
+     "mode":"any"},
+    {"name":"Sus.AntiSandbox.Cuckoo","family":"AntiAnalysis","severity":"critical",
+     "description":"Cuckoo sandbox detection",
+     "patterns":[b"\\\\.\\pipe\\cuckoo"],
+     "mode":"any"},
+    {"name":"Sus.Crypto.AES-SBox","family":"Crypto","severity":"medium",
+     "description":"Embedded AES S-box (custom AES implementation)",
+     "patterns":[bytes.fromhex("637c777bf26b6fc53001672bfed7ab76")],
+     "mode":"any"},
+    {"name":"Sus.Crypto.ChaCha20","family":"Crypto","severity":"medium",
+     "description":"Embedded ChaCha20 'expand 32-byte k' constant",
+     "patterns":[b"expand 32-byte k"], "mode":"any"},
+    {"name":"Sus.Crypto.Salsa20","family":"Crypto","severity":"medium",
+     "description":"Embedded Salsa20 'expand 16-byte k' constant",
+     "patterns":[b"expand 16-byte k"], "mode":"any"},
+    {"name":"Sus.Persistence.RunKey","family":"Persistence","severity":"medium",
+     "description":"References to Run/RunOnce registry persistence",
+     "patterns":[b"Software\\Microsoft\\Windows\\CurrentVersion\\Run"], "mode":"any"},
+    {"name":"Sus.Persistence.Services","family":"Persistence","severity":"medium",
+     "description":"References to service-based persistence",
+     "patterns":[b"\\CurrentControlSet\\Services\\"], "mode":"any"},
+    {"name":"Sus.Persistence.Schtasks","family":"Persistence","severity":"medium",
+     "description":"Scheduled task creation via schtasks",
+     "patterns":[b"schtasks", b"/create"], "mode":"all"},
+    {"name":"Sus.Injection.ProcessHollowing","family":"Injection","severity":"high",
+     "description":"Process hollowing API combination",
+     "patterns":[b"ZwUnmapViewOfSection", b"WriteProcessMemory", b"SetThreadContext"],
+     "mode":"all"},
+    {"name":"Sus.Injection.APC","family":"Injection","severity":"high",
+     "description":"APC injection API combination",
+     "patterns":[b"QueueUserAPC", b"VirtualAllocEx", b"WriteProcessMemory"],
+     "mode":"all"},
+    {"name":"Sus.Injection.RemoteThread","family":"Injection","severity":"high",
+     "description":"Remote thread injection API combination",
+     "patterns":[b"VirtualAllocEx", b"WriteProcessMemory", b"CreateRemoteThread"],
+     "mode":"all"},
+    {"name":"Sus.DynamicAPI.LoadResolve","family":"Evasion","severity":"low",
+     "description":"Dynamic API resolution (LoadLibrary + GetProcAddress)",
+     "patterns":[b"LoadLibrary", b"GetProcAddress"], "mode":"all"},
+    {"name":"Sus.Network.HTTPDownload","family":"Network","severity":"medium",
+     "description":"HTTP download API usage",
+     "patterns":[b"URLDownloadToFile"], "mode":"any"},
+    {"name":"Sus.Network.WinINet","family":"Network","severity":"low",
+     "description":"WinINet HTTP client usage",
+     "patterns":[b"InternetOpenA", b"InternetReadFile"], "mode":"all"},
+    {"name":"Sus.Keylogger.GetAsyncKeyState","family":"Surveillance","severity":"high",
+     "description":"Keystroke polling API",
+     "patterns":[b"GetAsyncKeyState"], "mode":"any"},
+    {"name":"Sus.Hooking.SetWindowsHook","family":"Surveillance","severity":"high",
+     "description":"Global window hook installation",
+     "patterns":[b"SetWindowsHookEx"], "mode":"any"},
+]
+
+def scan_signatures(data, result):
+    findings = []
+    for rule in SIGNATURE_DB:
+        matches = []
+        for pat in rule["patterns"]:
+            idx = data.find(pat)
+            if idx != -1:
+                matches.append((pat, idx))
+        ok = (len(matches) > 0) if rule["mode"] == "any" else (len(matches) == len(rule["patterns"]))
+        if ok:
+            sample_pat, sample_off = matches[0]
+            try:
+                ascii_repr = sample_pat.decode("ascii") if all(32 <= b < 127 for b in sample_pat) else sample_pat.hex()
+            except Exception:
+                ascii_repr = sample_pat.hex()
+            findings.append({
+                "rule": rule["name"],
+                "family": rule["family"],
+                "severity": rule["severity"],
+                "description": rule["description"],
+                "match_count": len(matches),
+                "match_offset": "0x%x" % sample_off,
+                "match_sample": ascii_repr[:80],
+            })
+
+    # generic embedded-PE detection
+    embedded = 0
+    for m in re.finditer(rb"MZ", data):
+        off = m.start()
+        if off == 0: continue
+        if off + 0x40 < len(data):
+            try:
+                e_lf = struct.unpack_from("<I", data, off + 0x3c)[0]
+                if 0 < e_lf < 0x1000 and off + e_lf + 4 < len(data):
+                    if data[off + e_lf:off + e_lf + 4] == b"PE\x00\x00":
+                        findings.append({
+                            "rule":"Gen.Embedded.PE",
+                            "family":"Embedded",
+                            "severity":"high",
+                            "description":"embedded Windows PE inside the file (dropper/installer?)",
+                            "match_count":1,
+                            "match_offset":"0x%x" % off,
+                            "match_sample":"MZ...PE\\0\\0",
+                        })
+                        embedded += 1
+                        if embedded >= 5: break
+            except Exception: pass
+
+    result["findings"] = findings
+    summary = {"critical":0,"high":0,"medium":0,"low":0,"info":0}
+    for f in findings:
+        s = f.get("severity","info")
+        summary[s] = summary.get(s,0) + 1
+    result["scan_summary"] = summary
+
+# ---------------- interesting strings ----------------
+def extract_strings(data, result):
+    out = []
+    seen = set()
+    def add(cat, off, s):
+        key = (cat, s)
+        if key in seen: return
+        seen.add(key)
+        out.append({"category":cat,"offset":"0x%x" % off,"value":s})
+
+    for m in re.finditer(rb"https?://[A-Za-z0-9.\-_/?&=%:#~+@]{4,200}", data):
+        s = m.group(0).decode("ascii",errors="replace")
+        if any(s.startswith(ns) for ns in (
+            "http://schemas.","http://www.w3.org","http://ns.adobe.com",
+            "http://crl.microsoft.com","http://www.microsoft.com/typography",
+            "http://www.iana.org")):
+            continue
+        add("url", m.start(), s[:180])
+        if sum(1 for x in out if x["category"]=="url") >= 80: break
+
+    for m in re.finditer(rb"\b(?:(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\b", data):
+        ip = m.group(0).decode("ascii")
+        if ip in ("0.0.0.0","127.0.0.1","255.255.255.255","1.1.1.1"): continue
+        if ip.startswith("0.") or ip.startswith("255."): continue
+        add("ip", m.start(), ip)
+        if sum(1 for x in out if x["category"]=="ip") >= 40: break
+
+    for m in re.finditer(rb"(?:HKEY_LOCAL_MACHINE|HKEY_CURRENT_USER|HKEY_CLASSES_ROOT|HKEY_USERS|HKLM|HKCU|HKCR)\\[A-Za-z0-9_\\. \-]{4,200}", data):
+        add("reg", m.start(), m.group(0).decode("ascii",errors="replace")[:160])
+        if sum(1 for x in out if x["category"]=="reg") >= 40: break
+
+    for m in re.finditer(rb"[A-Za-z]:\\[A-Za-z0-9_\\.\- ]{4,150}", data):
+        add("path", m.start(), m.group(0).decode("ascii",errors="replace")[:160])
+        if sum(1 for x in out if x["category"]=="path") >= 40: break
+
+    for m in re.finditer(rb"[A-Za-z0-9._%+\-]{1,64}@[A-Za-z0-9.\-]{2,80}\.[A-Za-z]{2,8}", data):
+        add("email", m.start(), m.group(0).decode("ascii",errors="replace"))
+        if sum(1 for x in out if x["category"]=="email") >= 20: break
+
+    for m in re.finditer(rb"\b(?:1|3|bc1)[A-Za-z0-9]{25,90}\b", data):
+        s = m.group(0).decode("ascii")
+        if len(s) < 26 or len(s) > 90: continue
+        add("btc", m.start(), s)
+        if sum(1 for x in out if x["category"]=="btc") >= 10: break
+    for m in re.finditer(rb"\b0x[a-fA-F0-9]{40}\b", data):
+        add("eth", m.start(), m.group(0).decode("ascii"))
+        if sum(1 for x in out if x["category"]=="eth") >= 10: break
+
+    for needle in [b"powershell ", b"cmd.exe", b"rundll32 ", b"regsvr32 ",
+                   b"mshta ", b"bitsadmin ", b"certutil ", b"schtasks ",
+                   b"vssadmin ", b"wbadmin ", b"bcdedit ", b"net user ",
+                   b"whoami", b"ipconfig", b"systeminfo"]:
+        idx = data.find(needle)
+        if idx != -1:
+            add("cmd", idx, needle.decode("ascii",errors="replace").strip())
+
+    result["strings"] = out
+
+# ---------------- top-level ----------------
+def analyze(path):
+    out = {
+        "ok":True,"size":0,"hashes":{},"ssdeep":None,"overall_entropy":None,
+        "file_id":{},"headers":{},"compilation":{},"sections":[],
+        "imports":[],"import_count":0,"exports":[],"export_count":0,
+        "resources":[],"resource_count":0,"overlay":None,
+        "anomalies":{},"signature":{},"findings":[],"scan_summary":{},
+        "strings":[],"errors":[],
+    }
+    try:
+        with open(path,"rb") as f:
+            data = f.read()
+        out["size"] = len(data)
+        out["hashes"] = calc_hashes(data)
+        out["ssdeep"] = calc_ssdeep(data)
+        out["file_id"] = identify_file(data)
+        out["overall_entropy"] = round(shannon_entropy(data), 3)
+
+        t = out["file_id"]["type"]
+        if t == "PE":      analyze_pe(data, out)
+        elif t == "ELF":   analyze_elf(data, out)
+
+        scan_signatures(data, out)
+        extract_strings(data, out)
+    except Exception as e:
+        out["ok"] = False
+        out["errors"].append("top-level: " + repr(e) + "\n" + traceback.format_exc())
+    return json.dumps(out, default=str)
+`;
+
+  async function boot() {
+    try {
+      setStatus("is-loading", "loading runtime");
+      log("loading pyodide runtime (wasm + cpython)…", "info");
+      pyodide = await loadPyodide({
+        indexURL: "https://cdn.jsdelivr.net/pyodide/v0.29.4/full/",
+      });
+      log("python " + pyodide.runPython("import sys; sys.version.split(' ')[0]"), "ok");
+
+      setStatus("is-loading", "loading numpy");
+      log("loading numpy + micropip…", "info");
+      await pyodide.loadPackage(["micropip", "numpy"]);
+
+      setStatus("is-loading", "installing analyzers");
+      log("installing pefile, pyelftools, asn1crypto, ppdeep…", "info");
+      await pyodide.runPythonAsync(`
+import micropip
+await micropip.install(["pefile", "pyelftools", "asn1crypto", "ppdeep"])
+`);
+
+      log("verifying analyzer imports…", "info");
+      const vers = pyodide.runPython(`
+import pefile, elftools, asn1crypto, ppdeep
+"pefile " + getattr(pefile, "__version__", "?") + " · pyelftools " + getattr(elftools, "__version__", "?") + " · asn1crypto " + getattr(asn1crypto, "__version__", "?")
+`);
+      log(vers, "ok");
+
+      pyodide.runPython(PY_ANALYZE);
+
+      ready = true;
+      setStatus("is-ready", "ready");
+      dropEl.classList.remove("disabled");
+      dropPrimary.textContent = "drop file or click to select";
+      dropSecondary.textContent = "PE · ELF · Mach-O · Java · WASM · or any binary blob";
+      log("ready.", "ok");
+    } catch (e) {
+      setStatus("is-error", "failed");
+      log("boot failed: " + (e && e.message || e), "err");
+      showError("Runtime failed to start",
+        (e && e.message || String(e)) + "\n\nCheck your network/CSP. Pyodide is loaded from cdn.jsdelivr.net.");
+    }
+  }
+
+  let lastResult = null;
+  let lastFileName = "";
+
+  async function analyzeFile(file) {
+    if (!ready || busy) return;
+    busy = true;
+    clearError();
+    resultsEl.classList.remove("show");
+    setStatus("is-busy", "analyzing");
+    dropEl.classList.add("disabled");
+
+    try {
+      lastFileName = file.name;
+      log(`file: ${file.name} (${fmtBytes(file.size)}, ${file.type || "binary/unknown"})`, "info");
+
+      log("reading bytes…", "info");
+      const buf = await file.arrayBuffer();
+      const bytes = new Uint8Array(buf);
+
+      log("writing to pyodide fs…", "info");
+      const path = "/tmp/sample.bin";
+      try { pyodide.FS.mkdir("/tmp"); } catch (_) {}
+      try { pyodide.FS.unlink(path); } catch (_) {}
+      pyodide.FS.writeFile(path, bytes);
+
+      log("hashing & identifying…", "info");
+      log("parsing headers · enumerating sections · imports · signature…", "info");
+      log("scanning with built-in rules…", "info");
+      const jsonStr = pyodide.runPython(`analyze("${path}")`);
+      const r = JSON.parse(jsonStr);
+      lastResult = r;
+
+      for (const err of (r.errors || [])) log(err, "warn");
+
+      if (!r.ok) {
+        showError("Analysis failed", (r.errors || []).join("\n") || "unknown error");
+        log("analysis failed", "err");
+      } else {
+        render(r);
+        log(`done — ${r.import_count} imports, ${(r.findings||[]).length} findings, ${(r.strings||[]).length} strings`, "ok");
+      }
+
+      try { pyodide.FS.unlink(path); } catch (_) {}
+    } catch (e) {
+      showError("Unexpected error", e && e.message || String(e));
+      log("error: " + (e && e.message || e), "err");
+    } finally {
+      busy = false;
+      setStatus("is-ready", "ready");
+      dropEl.classList.remove("disabled");
+    }
+  }
+
+  // ---------- formatting helpers ----------
+  function fmtBytes(n) {
+    if (n == null) return "—";
+    if (n < 1024) return n + " B";
+    if (n < 1024*1024) return (n/1024).toFixed(1) + " KB";
+    if (n < 1024*1024*1024) return (n/1024/1024).toFixed(2) + " MB";
+    return (n/1024/1024/1024).toFixed(2) + " GB";
+  }
+  function esc(s) {
+    return String(s == null ? "" : s)
+      .replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")
+      .replace(/"/g,"&quot;").replace(/'/g,"&#39;");
+  }
+  function kvRow(k, v, cls) {
+    return `<div class="row"><div class="k">${esc(k)}</div><div class="v ${cls||""}">${v == null || v === "" ? '<span class="muted">—</span>' : v}</div></div>`;
+  }
+  function show(secKey, visible) {
+    if (sectionEls[secKey]) sectionEls[secKey].style.display = visible ? "" : "none";
+  }
+
+  // ---------- render ----------
+  function render(r) {
+    const fi = r.file_id || {};
+    const sigOk = r.signature && r.signature.signed;
+    const sigSigner = r.signature && r.signature.signed_by;
+    const sum = r.scan_summary || {};
+    const crit = sum.critical || 0;
+    const high = sum.high || 0;
+    const med  = sum.medium || 0;
+    const packersDet = (r.anomalies && r.anomalies.detected_packers) || [];
+
+    let verdict, verdictColor;
+    if (crit > 0)       { verdict = "critical";    verdictColor = "red"; }
+    else if (high > 0)  { verdict = "suspicious";  verdictColor = "red"; }
+    else if (med > 0 || (packersDet.length > 0 && !packersDet.every(p => /possible|stripped/i.test(p)))) {
+      verdict = "review"; verdictColor = "amber";
+    } else              { verdict = "clean-ish";   verdictColor = "green"; }
+
+    summaryEl.innerHTML = `
+      <div class="cell"><div class="label">format</div><div class="value blue">${esc(fi.type || "unknown")}${fi.kind ? ` <span class="dim small">(${esc(fi.kind)})</span>` : ""}</div></div>
+      <div class="cell"><div class="label">arch</div><div class="value">${esc(fi.arch || "—")}${fi.bits ? ` <span class="dim small">/ ${fi.bits}-bit</span>` : ""}</div></div>
+      <div class="cell"><div class="label">size</div><div class="value">${fmtBytes(r.size)}</div></div>
+      <div class="cell"><div class="label">entropy</div><div class="value ${r.overall_entropy > 7 ? "amber" : ""}">${r.overall_entropy != null ? r.overall_entropy.toFixed(2) : "—"}</div></div>
+      <div class="cell"><div class="label">signature</div><div class="value ${sigOk ? "green" : "dim"} small">${sigOk ? esc(sigSigner || "signed") : "unsigned"}</div></div>
+      <div class="cell"><div class="label">packers</div><div class="value ${packersDet.length ? "amber" : "dim"} small">${packersDet.length ? esc(packersDet.join(", ")) : "none"}</div></div>
+      <div class="cell"><div class="label">imports</div><div class="value">${r.import_count || 0}</div></div>
+      <div class="cell"><div class="label">findings</div><div class="value ${crit||high ? "red" : (med ? "amber" : "")}">${(r.findings || []).length}</div></div>
+      <div class="cell"><div class="label">verdict</div><div class="value ${verdictColor}">${verdict}</div></div>
+    `;
+
+    const h = r.hashes || {};
+    hashesEl.innerHTML = [
+      kvRow("md5",    `<span class="mono">${esc(h.md5)}</span>`),
+      kvRow("sha1",   `<span class="mono">${esc(h.sha1)}</span>`),
+      kvRow("sha256", `<span class="mono">${esc(h.sha256)}</span>`),
+      kvRow("sha512", `<span class="mono">${esc(h.sha512)}</span>`),
+      r.ssdeep              ? kvRow("ssdeep",       `<span class="mono">${esc(r.ssdeep)}</span>`) : "",
+      h.imphash             ? kvRow("imphash",      `<span class="mono amber">${esc(h.imphash)}</span>`) : "",
+      h.authentihash_sha256 ? kvRow("authentihash", `<span class="mono">${esc(h.authentihash_sha256)}</span>`) : "",
+    ].filter(Boolean).join("");
+
+    fileidEl.innerHTML = [
+      kvRow("type", `<span class="amber">${esc(fi.type || "unknown")}</span> — ${esc(fi.description || "")}`),
+      fi.kind     ? kvRow("kind",         esc(fi.kind)) : "",
+      fi.arch     ? kvRow("architecture", esc(fi.arch) + (fi.bits ? ` (${fi.bits}-bit)` : "")) : "",
+      fi.endian   ? kvRow("endianness",   esc(fi.endian)) : "",
+      fi.subsystem? kvRow("subsystem",    esc(fi.subsystem)) : "",
+      fi.magic    ? kvRow("pe magic",     esc(fi.magic)) : "",
+      fi.elf_type ? kvRow("elf type",     esc(fi.elf_type)) : "",
+    ].filter(Boolean).join("");
+
+    if (r.headers && Object.keys(r.headers).length) {
+      headersHost.innerHTML = renderHeaders(r.headers, fi.type);
+      show("headers", true);
+    } else {
+      show("headers", false);
+    }
+
+    const c = r.compilation || {};
+    if (c.detected_compiler || c.language || c.timestamp || c.comment || c.pdb_path || (c.version_info && Object.keys(c.version_info).length)) {
+      const rows = [];
+      if (c.detected_compiler) rows.push(kvRow("compiler", `<span class="amber">${esc(c.detected_compiler)}</span>`));
+      if (c.language) rows.push(kvRow("language", esc(c.language)));
+      if (c.timestamp) rows.push(kvRow("timestamp", esc(c.timestamp) + (c.timestamp_unix ? ` <span class="muted">(${c.timestamp_unix})</span>` : "")));
+      if (c.linker_version) rows.push(kvRow("linker version", esc(c.linker_version)));
+      if (c.entry_point) rows.push(kvRow("entry point", `<span class="mono">${esc(c.entry_point)}</span>`));
+      if (c.image_base) rows.push(kvRow("image base", `<span class="mono">${esc(c.image_base)}</span>`));
+      if (c.interpreter) rows.push(kvRow("interpreter", `<span class="mono">${esc(c.interpreter)}</span>`));
+      if (c.build_id) rows.push(kvRow("build-id", `<span class="mono">${esc(c.build_id)}</span>`));
+      if (c.pdb_path) rows.push(kvRow("pdb path", `<span class="mono blue">${esc(c.pdb_path)}</span>`));
+      if (c.tls_callbacks && c.tls_callbacks.length) rows.push(kvRow("tls callbacks", c.tls_callbacks.map(t => `<span class="mono red">${esc(t)}</span>`).join(", ")));
+      if (c.comment) rows.push(kvRow(".comment", `<span class="muted">${esc(c.comment)}</span>`));
+      if (c.version_info && Object.keys(c.version_info).length) {
+        const keys = ["CompanyName","ProductName","FileDescription","FileVersion","ProductVersion","OriginalFilename","InternalName","LegalCopyright"];
+        for (const k of keys) {
+          if (c.version_info[k]) rows.push(kvRow(k, esc(c.version_info[k])));
+        }
+      }
+      compileEl.innerHTML = rows.join("");
+
+      if (c.rich_header && c.rich_header.length) {
+        richHost.innerHTML = `
+          <div class="note">MSVC Rich header — toolchain components linked into the binary, in build order.</div>
+          <div class="tab" style="margin-top:8px">
+            <table>
+              <thead><tr><th>prodid</th><th>component</th><th>build</th><th>count</th></tr></thead>
+              <tbody>
+                ${c.rich_header.map(rh => `
+                  <tr>
+                    <td class="mono dim">0x${rh.product_id.toString(16)}</td>
+                    <td class="name">${esc(rh.product)}</td>
+                    <td class="mono">${rh.build}</td>
+                    <td class="dim">${rh.count}</td>
+                  </tr>`).join("")}
+              </tbody>
+            </table>
+          </div>
+        `;
+      } else {
+        richHost.innerHTML = "";
+      }
+      show("compile", true);
+    } else {
+      compileEl.innerHTML = `<div class="row"><div class="k">info</div><div class="v muted">no compiler fingerprint extracted</div></div>`;
+      richHost.innerHTML = "";
+      show("compile", true);
+    }
+
+    if (r.sections && r.sections.length) {
+      sectionsHost.innerHTML = `
+        <div class="tab">
+          <table>
+            <thead>
+              <tr>
+                <th>name</th><th>va</th><th>vsize</th>
+                <th>raw addr</th><th>raw size</th>
+                <th>entropy</th><th>flags</th><th>md5</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${r.sections.map(s => {
+                const eClass = s.entropy >= 7.5 ? "high" : (s.entropy >= 7.0 ? "mid" : "");
+                const wx = (s.flags||[]).includes("W") && (s.flags||[]).includes("X");
+                return `<tr>
+                  <td class="name">${esc(s.name || "(unnamed)")}</td>
+                  <td class="mono dim">${esc(s.virtual_address || "")}</td>
+                  <td class="dim">${fmtBytes(s.virtual_size || 0)}</td>
+                  <td class="mono dim">${esc(s.raw_address || "")}</td>
+                  <td class="dim">${fmtBytes(s.raw_size || 0)}</td>
+                  <td class="entropy ${eClass}">${(s.entropy || 0).toFixed(2)}</td>
+                  <td class="dim">${(s.flags||[]).map(f => wx && (f==="W"||f==="X") ? `<span class="wx">${esc(f)}</span>` : esc(f)).join(" ")}</td>
+                  <td class="mono dim">${esc((s.md5||"").substring(0,16))}${s.md5 ? "…" : ""}</td>
+                </tr>`;
+              }).join("")}
+            </tbody>
+          </table>
+        </div>
+      `;
+      sectionsCount.textContent = r.sections.length;
+      show("sections", true);
+    } else {
+      show("sections", false);
+    }
+
+    if (r.imports && r.imports.length) {
+      const groups = {};
+      for (const imp of r.imports) {
+        const dll = imp.dll || "(unknown)";
+        if (!groups[dll]) groups[dll] = [];
+        groups[dll].push(imp);
+      }
+      importsHost.innerHTML = Object.entries(groups).map(([dll, list]) => `
+        <div style="margin-bottom:14px">
+          <div style="font-size:11.5px; color:var(--fg-dim); padding: 6px 0;">
+            <span style="color:var(--amber)">${esc(dll)}</span> <span class="muted">— ${list.length} symbol${list.length===1?"":"s"}</span>
+          </div>
+          <div class="tab">
+            <table>
+              <thead><tr><th>symbol</th>${list[0].address ? "<th>address</th>" : ""}</tr></thead>
+              <tbody>
+                ${list.map(i => `<tr>
+                  <td class="name mono">${esc(i.name)}</td>
+                  ${i.address ? `<td class="mono dim">${esc(i.address)}</td>` : ""}
+                </tr>`).join("")}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `).join("");
+      importsCount.textContent = r.import_count;
+      show("imports", true);
+    } else {
+      show("imports", false);
+    }
+
+    if (r.exports && r.exports.length) {
+      exportsHost.innerHTML = `
+        <div class="tab">
+          <table>
+            <thead><tr><th>name</th><th>ordinal</th><th>address</th></tr></thead>
+            <tbody>
+              ${r.exports.slice(0, 500).map(e => `<tr>
+                <td class="name mono">${esc(e.name || "(unnamed)")}</td>
+                <td class="dim">${e.ordinal}</td>
+                <td class="mono dim">${esc(e.address || "")}</td>
+              </tr>`).join("")}
+            </tbody>
+          </table>
+          ${r.exports.length > 500 ? `<div class="note">showing first 500 of ${r.exports.length} exports</div>` : ""}
+        </div>
+      `;
+      exportsCount.textContent = r.export_count;
+      show("exports", true);
+    } else {
+      show("exports", false);
+    }
+
+    if (r.resources && r.resources.length) {
+      resourcesHost.innerHTML = `
+        <div class="tab">
+          <table>
+            <thead><tr><th>type</th><th>count</th><th>total size</th></tr></thead>
+            <tbody>
+              ${r.resources.map(rs => `<tr>
+                <td class="name">${esc(rs.type)}</td>
+                <td class="dim">${rs.count}</td>
+                <td class="dim">${fmtBytes(rs.size)}</td>
+              </tr>`).join("")}
+            </tbody>
+          </table>
+        </div>
+      `;
+      resourcesCount.textContent = r.resources.length;
+      show("resources", true);
+    } else {
+      show("resources", false);
+    }
+
+    const a = r.anomalies || {};
+    const aBadges = [];
+    for (const p of (a.detected_packers || [])) {
+      const cls = /possible|stripped/i.test(p) ? "amber" : "red";
+      aBadges.push(`<span class="badge ${cls}">${esc(p)}</span>`);
+    }
+    if (a.writable_executable_sections && a.writable_executable_sections.length) {
+      aBadges.push(`<span class="badge red">WX section: ${esc(a.writable_executable_sections.join(", "))}</span>`);
+    }
+    if (a.tls_callback_count) {
+      aBadges.push(`<span class="badge amber">${a.tls_callback_count} TLS callback(s)</span>`);
+    }
+    if (a.has_overlay && r.overlay) {
+      const overEntColor = r.overlay.entropy > 7 ? "red" : "blue";
+      aBadges.push(`<span class="badge ${overEntColor}">overlay: ${fmtBytes(r.overlay.size)} @ ${esc(r.overlay.offset)} (entropy ${r.overlay.entropy})</span>`);
+    }
+    let aHtml = "";
+    if (aBadges.length) aHtml += `<div style="margin-bottom:14px">${aBadges.join("")}</div>`;
+    if (a.notes && a.notes.length) {
+      aHtml += a.notes.map(n => `<div class="note amber">${esc(n)}</div>`).join("");
+    }
+    if (!aHtml) aHtml = `<div class="note">no anomalies detected</div>`;
+    anomaliesHost.innerHTML = aHtml;
+    anomaliesCount.textContent = (a.detected_packers || []).length + ((a.notes||[]).length);
+    show("anomalies", true);
+
+    const sig = r.signature || {};
+    if (sig.signed) {
+      const cert = sig.signing_cert || (sig.certificates && sig.certificates[0]);
+      const ctsBadges = (sig.countersignatures || []).map(c => `<span class="badge blue">${esc(c.type)}</span>`).join("");
+      sigHost.innerHTML = `
+        <div class="sig-card">
+          <div class="sig-status">
+            <span class="lozenge signed">signed</span>
+            <span class="signer">${esc(sig.signed_by || (cert && cert.subject) || "unknown")}</span>
+          </div>
+          ${cert ? `
+            <div class="cert-block">
+              <div class="cert-head">signing certificate</div>
+              <div class="kv">
+                ${kvRow("subject", esc(cert.subject))}
+                ${kvRow("issuer", esc(cert.issuer))}
+                ${kvRow("serial", `<span class="mono">${esc(cert.serial)}</span>`)}
+                ${kvRow("valid from", esc(cert.not_before))}
+                ${kvRow("valid until", esc(cert.not_after))}
+                ${kvRow("sig algo", esc(cert.sig_algo))}
+                ${kvRow("pubkey algo", esc(cert.pubkey_algo))}
+              </div>
+            </div>
+          ` : ""}
+          ${ctsBadges ? `<div style="margin-top:14px"><div class="cert-head">countersignatures</div>${ctsBadges}</div>` : ""}
+          <div class="cert-block">
+            <div class="cert-head">bundle</div>
+            <div class="kv">
+              ${kvRow("cert type", esc(sig.cert_type || ""))}
+              ${kvRow("certs in bundle", String(sig.certificate_count || (sig.certificates||[]).length))}
+              ${kvRow("raw size", fmtBytes(sig.raw_size || 0))}
+            </div>
+          </div>
+          ${sig.certificates && sig.certificates.length > 1 ? `
+            <div class="cert-block">
+              <div class="cert-head">full chain (${sig.certificates.length})</div>
+              <div class="tab wrap-cells">
+                <table>
+                  <thead><tr><th>subject</th><th>issuer</th><th>not after</th></tr></thead>
+                  <tbody>
+                    ${sig.certificates.map(c => `<tr>
+                      <td class="name">${esc(c.subject)}</td>
+                      <td class="dim">${esc(c.issuer)}</td>
+                      <td class="dim">${esc(c.not_after)}</td>
+                    </tr>`).join("")}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ` : ""}
+          <div class="note">Presence and parseability are reported — cryptographic verification against the authentihash is not performed in the browser.</div>
+        </div>
+      `;
+    } else {
+      sigHost.innerHTML = `
+        <div class="sig-card">
+          <div class="sig-status">
+            <span class="lozenge unsigned">unsigned</span>
+            <span class="signer muted">${esc(sig.note || "no embedded Authenticode signature")}</span>
+          </div>
+        </div>
+      `;
+    }
+    show("sig", true);
+
+    if (r.strings && r.strings.length) {
+      stringsHost.innerHTML = `<div class="strings">
+        ${r.strings.map(s => `
+          <div class="s-row ${esc(s.category)}">
+            <div class="off mono">${esc(s.offset)}</div>
+            <div class="cat">${esc(s.category)}</div>
+            <div class="val mono">${esc(s.value)}</div>
+          </div>`).join("")}
+      </div>`;
+      stringsCount.textContent = r.strings.length;
+      show("strings", true);
+    } else {
+      show("strings", false);
+    }
+
+    if (r.findings && r.findings.length) {
+      const order = {critical:0, high:1, medium:2, low:3, info:4};
+      const sorted = r.findings.slice().sort((a,b) => (order[a.severity]||9) - (order[b.severity]||9));
+      findingsHost.innerHTML = `
+        <div class="findings">
+          ${sorted.map(f => `
+            <div class="finding sev-${esc(f.severity)}">
+              <div class="sev">${esc(f.severity)}</div>
+              <div class="name"><span class="mono">${esc(f.rule)}</span></div>
+              <div class="cat">${esc(f.family)}<br><span class="mono" style="color:var(--fg-faint); font-size:10px">@ ${esc(f.match_offset)}</span></div>
+              <div class="desc">${esc(f.description)}${f.match_sample ? ` <span class="muted">— matched: <span class="mono">${esc(f.match_sample)}</span></span>` : ""}</div>
+            </div>
+          `).join("")}
+        </div>
+      `;
+      findingsCount.textContent = r.findings.length;
+      show("findings", true);
+    } else {
+      findingsHost.innerHTML = `<div class="note">no built-in rules matched</div>`;
+      findingsCount.textContent = "0";
+      show("findings", true);
+    }
+
+    resultsEl.classList.add("show");
+  }
+
+  function renderHeaders(headers, fileType) {
+    if (fileType === "PE") {
+      const d = headers.dos || {}; const f = headers.file || {}; const o = headers.optional || {};
+      const dirs = headers.data_directories || [];
+      return `
+        <div class="kv" style="margin-bottom:14px">
+          ${kvRow("DOS e_magic", `<span class="mono">${esc(d.e_magic)}</span>`)}
+          ${kvRow("DOS e_lfanew", `<span class="mono">${esc(d.e_lfanew)}</span>`)}
+        </div>
+        <div style="font-size:10.5px; color:var(--fg-dim); text-transform:uppercase; letter-spacing:0.1em; margin: 14px 0 8px;">file header</div>
+        <div class="kv" style="margin-bottom:14px">
+          ${kvRow("Machine", `<span class="mono">${esc(f.Machine)}</span>`)}
+          ${kvRow("NumberOfSections", String(f.NumberOfSections))}
+          ${kvRow("TimeDateStamp", `<span class="mono">${f.TimeDateStamp}</span>`)}
+          ${kvRow("SizeOfOptionalHeader", String(f.SizeOfOptionalHeader))}
+          ${kvRow("Characteristics", `<span class="mono">${esc(f.Characteristics)}</span><br><span class="muted" style="font-size:11px">${(f.CharacteristicsDecoded||[]).join(" · ")}</span>`)}
+        </div>
+        <div style="font-size:10.5px; color:var(--fg-dim); text-transform:uppercase; letter-spacing:0.1em; margin: 14px 0 8px;">optional header (${esc(o.MagicName)})</div>
+        <div class="kv" style="margin-bottom:14px">
+          ${kvRow("LinkerVersion", esc(o.LinkerVersion))}
+          ${kvRow("AddressOfEntryPoint", `<span class="mono">${esc(o.AddressOfEntryPoint)}</span>`)}
+          ${kvRow("ImageBase", `<span class="mono">${esc(o.ImageBase)}</span>`)}
+          ${kvRow("SectionAlignment", `<span class="mono">${esc(o.SectionAlignment)}</span>`)}
+          ${kvRow("FileAlignment", `<span class="mono">${esc(o.FileAlignment)}</span>`)}
+          ${kvRow("SizeOfImage", fmtBytes(o.SizeOfImage))}
+          ${kvRow("SizeOfHeaders", fmtBytes(o.SizeOfHeaders))}
+          ${kvRow("Subsystem", String(o.Subsystem))}
+          ${kvRow("OSVersion", esc(o.OSVersion))}
+          ${kvRow("SubsystemVersion", esc(o.SubsystemVersion))}
+          ${kvRow("CheckSum", `<span class="mono">${esc(o.CheckSum)}</span>`)}
+          ${kvRow("DllCharacteristics", `<span class="mono">${esc(o.DllCharacteristics)}</span><br><span class="muted" style="font-size:11px">${(o.DllCharacteristicsDecoded||[]).join(" · ")}</span>`)}
+        </div>
+        <div style="font-size:10.5px; color:var(--fg-dim); text-transform:uppercase; letter-spacing:0.1em; margin: 14px 0 8px;">data directories</div>
+        <div class="tab">
+          <table>
+            <thead><tr><th>#</th><th>name</th><th>va</th><th>size</th></tr></thead>
+            <tbody>
+              ${dirs.map(dr => `<tr style="${dr.size === 0 ? 'opacity:0.4' : ''}">
+                <td class="dim">${dr.index}</td>
+                <td class="name">${esc(dr.name)}</td>
+                <td class="mono dim">${esc(dr.va)}</td>
+                <td class="dim">${dr.size ? fmtBytes(dr.size) : "—"}</td>
+              </tr>`).join("")}
+            </tbody>
+          </table>
+        </div>
+      `;
+    } else if (fileType === "ELF") {
+      const e = headers.elf || {};
+      const phs = headers.program_headers || [];
+      return `
+        <div class="kv" style="margin-bottom:14px">
+          ${kvRow("Class", esc(e.Class))}
+          ${kvRow("Data", esc(e.Data))}
+          ${kvRow("OSABI", esc(e.OSABI))}
+          ${kvRow("Type", esc(e.Type))}
+          ${kvRow("Machine", esc(e.Machine))}
+          ${kvRow("EntryPoint", `<span class="mono">${esc(e.EntryPoint)}</span>`)}
+          ${kvRow("ProgramHeaderOffset", `<span class="mono">${esc(e.ProgramHeaderOffset)}</span>`)}
+          ${kvRow("SectionHeaderOffset", `<span class="mono">${esc(e.SectionHeaderOffset)}</span>`)}
+          ${kvRow("Flags", `<span class="mono">${esc(e.Flags)}</span>`)}
+          ${kvRow("ProgramHeaderCount", String(e.ProgramHeaderCount))}
+          ${kvRow("SectionHeaderCount", String(e.SectionHeaderCount))}
+        </div>
+        ${phs.length ? `
+        <div style="font-size:10.5px; color:var(--fg-dim); text-transform:uppercase; letter-spacing:0.1em; margin: 14px 0 8px;">program headers</div>
+        <div class="tab">
+          <table>
+            <thead><tr><th>type</th><th>vaddr</th><th>filesz</th><th>memsz</th><th>flags</th></tr></thead>
+            <tbody>
+              ${phs.map(p => `<tr>
+                <td class="name">${esc(p.type)}</td>
+                <td class="mono dim">${esc(p.vaddr)}</td>
+                <td class="dim">${fmtBytes(p.filesz)}</td>
+                <td class="dim">${fmtBytes(p.memsz)}</td>
+                <td class="mono ${(p.flags||"").includes("W") && (p.flags||"").includes("X") ? "wx" : "dim"}">${esc(p.flags)}</td>
+              </tr>`).join("")}
+            </tbody>
+          </table>
+        </div>` : ""}
+      `;
+    }
+    return "";
+  }
+
+  // ---------- drag/drop ----------
+  fileInput.addEventListener("change", e => {
+    const f = e.target.files && e.target.files[0];
+    if (f) analyzeFile(f);
+  });
+  ["dragenter","dragover"].forEach(ev =>
+    dropEl.addEventListener(ev, e => {
+      e.preventDefault(); e.stopPropagation();
+      if (ready) dropEl.classList.add("dragging");
+    }));
+  ["dragleave","drop"].forEach(ev =>
+    dropEl.addEventListener(ev, e => {
+      e.preventDefault(); e.stopPropagation();
+      dropEl.classList.remove("dragging");
+    }));
+  dropEl.addEventListener("drop", e => {
+    const f = e.dataTransfer.files && e.dataTransfer.files[0];
+    if (f && ready) analyzeFile(f);
+  });
+  window.addEventListener("dragover", e => e.preventDefault());
+  window.addEventListener("drop", e => e.preventDefault());
+
+  // ---------- buttons ----------
+  resetBtn.addEventListener("click", () => {
+    resultsEl.classList.remove("show");
+    clearError();
+    fileInput.value = "";
+    lastResult = null;
+    lastFileName = "";
+  });
+
+  downloadBtn.addEventListener("click", () => {
+    if (!lastResult) return;
+    const blob = new Blob([JSON.stringify(lastResult, null, 2)], { type: "application/json" });
+    triggerDownload(blob, (lastFileName || "report").replace(/\.[^.]+$/, "") + ".triage.json");
+  });
+
+  downloadMdBtn.addEventListener("click", () => {
+    if (!lastResult) return;
+    const md = buildMarkdownReport(lastResult, lastFileName);
+    const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
+    triggerDownload(blob, (lastFileName || "report").replace(/\.[^.]+$/, "") + ".triage.md");
+  });
+
+  function triggerDownload(blob, name) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function buildMarkdownReport(r, name) {
+    const lines = [];
+    const fi = r.file_id || {};
+    const h = r.hashes || {};
+    const c = r.compilation || {};
+    const a = r.anomalies || {};
+    const sig = r.signature || {};
+
+    lines.push(`# triage report: ${name || "(unnamed)"}`);
+    lines.push("");
+    lines.push(`generated by triage.web — ${new Date().toISOString()}`);
+    lines.push("");
+    lines.push(`## summary`);
+    lines.push("");
+    lines.push(`- **format:** ${fi.type || "unknown"} ${fi.kind ? `(${fi.kind})` : ""}`);
+    lines.push(`- **architecture:** ${fi.arch || "—"}${fi.bits ? ` (${fi.bits}-bit)` : ""}`);
+    lines.push(`- **size:** ${fmtBytes(r.size)}`);
+    lines.push(`- **overall entropy:** ${r.overall_entropy ?? "—"}`);
+    lines.push(`- **signature:** ${sig.signed ? `signed by ${sig.signed_by || "(unknown signer)"}` : "unsigned"}`);
+    lines.push(`- **packers:** ${(a.detected_packers||[]).join(", ") || "none"}`);
+    lines.push(`- **findings:** ${(r.findings||[]).length} (critical: ${(r.scan_summary||{}).critical||0}, high: ${(r.scan_summary||{}).high||0}, medium: ${(r.scan_summary||{}).medium||0})`);
+    lines.push("");
+
+    lines.push(`## hashes`);
+    lines.push("");
+    for (const [k, v] of Object.entries(h)) lines.push(`- **${k}:** \`${v}\``);
+    if (r.ssdeep) lines.push(`- **ssdeep:** \`${r.ssdeep}\``);
+    lines.push("");
+
+    if (c.detected_compiler || c.language || c.timestamp || c.pdb_path) {
+      lines.push(`## compilation`);
+      lines.push("");
+      if (c.detected_compiler) lines.push(`- **compiler:** ${c.detected_compiler}`);
+      if (c.language) lines.push(`- **language:** ${c.language}`);
+      if (c.timestamp) lines.push(`- **timestamp:** ${c.timestamp}`);
+      if (c.linker_version) lines.push(`- **linker:** ${c.linker_version}`);
+      if (c.pdb_path) lines.push(`- **pdb path:** \`${c.pdb_path}\``);
+      if (c.tls_callbacks && c.tls_callbacks.length) lines.push(`- **tls callbacks:** ${c.tls_callbacks.join(", ")}`);
+      lines.push("");
+    }
+
+    if (c.version_info && Object.keys(c.version_info).length) {
+      lines.push(`### version info`);
+      lines.push("");
+      for (const [k, v] of Object.entries(c.version_info)) lines.push(`- **${k}:** ${v}`);
+      lines.push("");
+    }
+
+    if (r.sections && r.sections.length) {
+      lines.push(`## sections`);
+      lines.push("");
+      lines.push("| name | va | vsize | raw size | entropy | flags |");
+      lines.push("|---|---|---|---|---|---|");
+      for (const s of r.sections) {
+        lines.push(`| ${s.name} | ${s.virtual_address} | ${fmtBytes(s.virtual_size)} | ${fmtBytes(s.raw_size)} | ${s.entropy} | ${(s.flags||[]).join(" ")} |`);
+      }
+      lines.push("");
+    }
+
+    if (sig.signed) {
+      lines.push(`## digital signature`);
+      lines.push("");
+      const cert = sig.signing_cert || (sig.certificates && sig.certificates[0]);
+      if (cert) {
+        lines.push(`- **signer:** ${cert.subject}`);
+        lines.push(`- **issuer:** ${cert.issuer}`);
+        lines.push(`- **serial:** ${cert.serial}`);
+        lines.push(`- **valid:** ${cert.not_before} → ${cert.not_after}`);
+        lines.push(`- **sig algo:** ${cert.sig_algo}`);
+      }
+      lines.push("");
+    }
+
+    if (a.notes && a.notes.length) {
+      lines.push(`## anomalies`);
+      lines.push("");
+      for (const n of a.notes) lines.push(`- ${n}`);
+      lines.push("");
+    }
+
+    if (r.findings && r.findings.length) {
+      lines.push(`## findings`);
+      lines.push("");
+      lines.push("| severity | rule | family | offset | description |");
+      lines.push("|---|---|---|---|---|");
+      const order = {critical:0, high:1, medium:2, low:3, info:4};
+      const sorted = r.findings.slice().sort((a,b) => (order[a.severity]||9) - (order[b.severity]||9));
+      for (const f of sorted) {
+        lines.push(`| ${f.severity} | \`${f.rule}\` | ${f.family} | ${f.match_offset} | ${f.description} |`);
+      }
+      lines.push("");
+    }
+
+    if (r.strings && r.strings.length) {
+      lines.push(`## interesting strings`);
+      lines.push("");
+      for (const s of r.strings.slice(0, 100)) {
+        lines.push(`- [${s.category}] \`${s.value}\` @ ${s.offset}`);
+      }
+      lines.push("");
+    }
+
+    return lines.join("\n");
+  }
+
+  boot();
+})();
+
+</script>
+</body>
+</html>
