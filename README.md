@@ -1,0 +1,1 @@
+All of these are different little infosec helpers, usually purely running in the browser after downloading a single.html file, except the scanner, that one required nmap on the host and runs a little service, that one also requires some installation and I highly recommend to password protect the page in the encrypt tool next to it.
